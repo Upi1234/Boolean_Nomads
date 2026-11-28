@@ -1,5 +1,8 @@
 import { create } from 'zustand'
 import type { KeyboardEvent } from 'react'
+import type { Place, SearchSource } from './lib/geocode'
+import { isInCatalonia } from './lib/regions'
+import { START_CENTER } from './data/plot'
 
 /* ---------- Types ---------- */
 
@@ -9,6 +12,8 @@ export type Basemap = 'satellite' | 'map'
 export type ToolId = 'select' | 'comment' | 'note' | 'photo' | 'doc' | 'measure' | 'house' | 'actions'
 export type PersonId = 'jordi' | 'marta' | 'pere' | 'a'
 export type Decision = 'go' | 'no-go' | null
+/** 'full': inside Catalonia, land analysis available. 'none': elsewhere in Spain, map only. */
+export type Coverage = 'full' | 'none'
 
 export interface ThreadMessage {
   id: string
@@ -35,6 +40,28 @@ export interface SignOff {
 /** The signed-in user (rendered with the "A" avatar). */
 export const ME = { name: 'You', person: 'a' as PersonId }
 
+/* ---------- Recent searches (localStorage) ---------- */
+
+const RECENTS_KEY = 'smart-valley.recent-searches'
+const MAX_RECENTS = 5
+
+function loadRecents(): Place[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(RECENTS_KEY) ?? '[]')
+    return Array.isArray(list) ? list.slice(0, MAX_RECENTS) : []
+  } catch {
+    return []
+  }
+}
+
+function saveRecents(list: Place[]) {
+  try {
+    localStorage.setItem(RECENTS_KEY, JSON.stringify(list))
+  } catch {
+    /* storage full or disabled: recents just won't persist */
+  }
+}
+
 /* ---------- Store ---------- */
 
 interface AppState {
@@ -50,6 +77,14 @@ interface AppState {
   activity: Activity[]
   signOffs: SignOff[]
   decision: Decision
+  coverage: Coverage
+  /** Last place picked in search; MapView flies to it whenever it changes. */
+  searchPlace: Place | null
+  recentSearches: Place[]
+  /** Geocoders whose results have been used, for map attribution. */
+  searchSources: SearchSource[]
+  /** Updated when the map stops moving; biases search towards what's on screen. */
+  mapCenter: [number, number]
 
   selectCheck: (id: string) => void
   toggleLayer: (id: LayerId) => void
@@ -62,6 +97,9 @@ interface AppState {
   sendMessage: (body: string, attachment?: ThreadMessage['attachment']) => void
   toggleSignOff: (label: string) => void
   decide: (d: Exclude<Decision, null>) => void
+  goToPlace: (place: Place) => void
+  clearRecentSearches: () => void
+  setMapCenter: (c: [number, number]) => void
 }
 
 let nextId = 100
@@ -103,6 +141,11 @@ export const useApp = create<AppState>()((set, get) => ({
     { label: 'Cost', done: false },
   ],
   decision: null,
+  coverage: isInCatalonia(...START_CENTER) ? 'full' : 'none',
+  searchPlace: null,
+  recentSearches: loadRecents(),
+  searchSources: ['cartociudad'],
+  mapCenter: START_CENTER,
 
   selectCheck: (id) => set({ selectedCheck: id }),
 
@@ -152,6 +195,26 @@ export const useApp = create<AppState>()((set, get) => ({
         ...s.activity,
       ],
     }))
+  },
+
+  goToPlace: (place) =>
+    set((s) => {
+      // A fresh object each time, so picking the same place again still re-flies.
+      const recentSearches = [place, ...s.recentSearches.filter((p) => p.key !== place.key)].slice(0, MAX_RECENTS)
+      saveRecents(recentSearches)
+      return {
+        searchPlace: { ...place },
+        coverage: isInCatalonia(place.lng, place.lat) ? 'full' : 'none',
+        recentSearches,
+        searchSources: s.searchSources.includes(place.source) ? s.searchSources : [...s.searchSources, place.source],
+      }
+    }),
+
+  setMapCenter: (mapCenter) => set({ mapCenter }),
+
+  clearRecentSearches: () => {
+    saveRecents([])
+    set({ recentSearches: [] })
   },
 }))
 

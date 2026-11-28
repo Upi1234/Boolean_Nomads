@@ -18,6 +18,9 @@ const layersAbove: { id: LayerId; label: string }[] = [
   { id: 'slope', label: 'Slope' },
 ]
 
+/** Layers that show analysis results, so they only work where analysis is available. */
+const ANALYSIS_LAYERS = new Set<LayerId>(['slope', 'flood', 'constraints'])
+
 const layersBelow: { id: LayerId; label: string }[] = [
   { id: 'flood', label: 'Flood zones' },
   { id: 'constraints', label: 'Constraints' },
@@ -127,17 +130,24 @@ export function ChecksPanel() {
   const selectCheck = useApp((s) => s.selectCheck)
   const layers = useApp((s) => s.layers)
   const toggleLayer = useApp((s) => s.toggleLayer)
+  const available = useApp((s) => s.coverage) === 'full'
+  const slopeShown = available && layers.slope
 
-  const toggleRow = (l: { id: LayerId; label: string }) => (
-    <LayerToggleRow
-      key={l.id}
-      label={l.label}
-      on={layers[l.id]}
-      // The slope layer's settings are expanded below it while it's on.
-      emphasized={l.id === 'slope' && layers.slope}
-      onToggle={() => toggleLayer(l.id)}
-    />
-  )
+  const toggleRow = (l: { id: LayerId; label: string }) => {
+    const disabled = !available && ANALYSIS_LAYERS.has(l.id)
+    return (
+      <LayerToggleRow
+        key={l.id}
+        label={l.label}
+        on={layers[l.id]}
+        disabled={disabled}
+        title={disabled ? 'Not available in this region yet' : undefined}
+        // The slope layer's settings are expanded below it while it's on.
+        emphasized={l.id === 'slope' && slopeShown}
+        onToggle={() => toggleLayer(l.id)}
+      />
+    )
+  }
 
   return (
     <aside className="wrap-anywhere flex flex-col w-80 shrink-0 py-5 gap-6 bg-white border-r border-r-[#E3E5E8] text-xs/4 overflow-y-auto">
@@ -145,10 +155,18 @@ export function ChecksPanel() {
       <section className="flex flex-col gap-1">
         <div className="flex items-baseline justify-between pb-2 px-5">
           <h2 className="font-semibold text-black text-[15px]/4.5">Site checks</h2>
-          <span className="text-[#6B7280] text-xs/4">{checks.length} checks · updated 2 min ago</span>
+          <span className="text-[#6B7280] text-xs/4">
+            {available ? `${checks.length} checks · updated 2 min ago` : 'Catalonia only'}
+          </span>
         </div>
         {checks.map(({ id, ...c }) => (
-          <CheckRow key={id} {...c} selected={id === selectedCheck} onSelect={() => selectCheck(id)} />
+          <CheckRow
+            key={id}
+            {...c}
+            unavailable={!available}
+            selected={available && id === selectedCheck}
+            onSelect={() => selectCheck(id)}
+          />
         ))}
       </section>
 
@@ -161,7 +179,7 @@ export function ChecksPanel() {
         {layersAbove.map(toggleRow)}
 
         {/* Slope legend — only while the slope layer is on */}
-        {layers.slope && (
+        {slopeShown && (
           <div className="flex flex-col py-1 gap-2">
             <div className="flex h-2 rounded-sm overflow-clip shrink-0">
               {slopeBands.map((b) => (

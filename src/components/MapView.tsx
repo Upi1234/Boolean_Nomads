@@ -16,6 +16,8 @@ import {
   protectedOverlap,
   floodZone,
 } from '../data/plot'
+import { CATALONIA, MAP_MAX_BOUNDS, MAP_MIN_ZOOM } from '../lib/regions'
+import { SOURCE_ATTRIBUTION, type SearchSource } from '../lib/geocode'
 
 // MapLibre v6 looks for its worker next to its own module URL, which Vite's bundle
 // doesn't provide — without this, GeoJSON layers (plot, slope, zones) never render.
@@ -85,6 +87,16 @@ const TOGGLED_LAYERS = {
 } as const
 
 const EASE_MS = 800
+const FLY_MS = 1600
+/** The Catalonia outline shows only when zoomed out, to show where analysis is available. */
+const BOUNDARY_MAX_ZOOM = 9
+
+function attributionControl(sources: SearchSource[]) {
+  return new maplibregl.AttributionControl({
+    compact: false,
+    customAttribution: sources.map((s) => SOURCE_ATTRIBUTION[s]),
+  })
+}
 
 function setRotation(map: maplibregl.Map, enabled: boolean) {
   if (enabled) {
@@ -138,6 +150,20 @@ function addOverlays(map: maplibregl.Map) {
   map.addSource('protected', { type: 'geojson', data: protectedOverlap })
   map.addSource('best-zone', { type: 'geojson', data: bestZone })
   map.addSource('plot', { type: 'geojson', data: plot })
+  map.addSource('catalonia', {
+    type: 'geojson',
+    data: CATALONIA,
+    attribution: 'Boundary © OpenStreetMap contributors',
+  })
+
+  map.addLayer({
+    id: 'catalonia-line',
+    type: 'line',
+    source: 'catalonia',
+    maxzoom: BOUNDARY_MAX_ZOOM,
+    layout: { 'line-join': 'round' },
+    paint: { 'line-color': '#2F6BFF', 'line-width': 1.5, 'line-opacity': 0.85, 'line-dasharray': [3, 2] },
+  })
 
   map.addLayer({
     id: 'slope-fill',
@@ -280,6 +306,9 @@ export function MapView() {
   const viewMode = useApp((s) => s.viewMode)
   const slopeOpacity = useApp((s) => s.slopeOpacity)
   const toggleViewMode = useApp((s) => s.toggleViewMode)
+  const coverage = useApp((s) => s.coverage)
+  const searchPlace = useApp((s) => s.searchPlace)
+  const searchSources = useApp((s) => s.searchSources)
 
   // Create the map once. StrictMode runs mount → cleanup → mount in dev; the ref
   // guard plus remove() in cleanup ensure only one live map at a time.
@@ -287,15 +316,20 @@ export function MapView() {
     if (!containerRef.current || mapRef.current) return
 
     // Starts flat and top-down (2D): no tilt, no rotation, no terrain.
+    // Opens on the demo plot. Without a plot it would open on SPAIN_VIEW (regions.ts).
+    // Panning is limited to Spain (+1°), since search covers only Spain.
     const m = new maplibregl.Map({
       container: containerRef.current,
       style,
       center: START_CENTER,
       zoom: 17.5,
+      minZoom: MAP_MIN_ZOOM,
+      maxBounds: MAP_MAX_BOUNDS,
       pitch: 0,
       bearing: 0,
       maxPitch: 0,
-      attributionControl: { compact: false },
+      // Added below, so search attributions can be swapped in later.
+      attributionControl: false,
     })
     mapRef.current = m
     setMap(m)
@@ -303,6 +337,7 @@ export function MapView() {
 
     m.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left')
     m.on('rotate', () => setBearing(m.getBearing()))
+    m.on('moveend', () => useApp.getState().setMapCenter(m.getCenter().toArray()))
 
     m.on('load', () => {
       m.setSky({
@@ -326,6 +361,36 @@ export function MapView() {
     }
   }, [])
 
+  // Attribution: map sources plus the geocoders that have been used.
+  useEffect(() => {
+    if (!map) return
+    const ctrl = attributionControl(searchSources)
+    map.addControl(ctrl, 'bottom-right')
+    return () => {
+      map.removeControl(ctrl)
+    }
+  }, [map, searchSources])
+
+  // Fly to the picked search result and mark it.
+  const markerRef = useRef<maplibregl.Marker | null>(null)
+  useEffect(() => {
+    if (!map || !searchPlace) return
+    const { lng, lat, bbox, zoom } = searchPlace
+    markerRef.current ??= new maplibregl.Marker({ color: '#1F2328' })
+    markerRef.current.setLngLat([lng, lat]).addTo(map)
+    if (bbox && (bbox[2] - bbox[0] > 1e-5 || bbox[3] - bbox[1] > 1e-5)) {
+      map.fitBounds(bbox, { maxZoom: zoom, padding: 80, duration: FLY_MS })
+    } else {
+      map.flyTo({ center: [lng, lat], zoom, duration: FLY_MS })
+    }
+  }, [map, searchPlace])
+  useEffect(
+    () => () => {
+      markerRef.current?.remove()
+    },
+    [],
+  )
+
   // Layer visibility (basemap, labels, overlays) + terrain, synced from the store.
   useEffect(() => {
     if (!map || !ready) return
@@ -336,13 +401,14 @@ export function MapView() {
     const labels = vis(basemap === 'satellite' && layers.labels)
     map.setLayoutProperty('labels-streets', 'visibility', labels)
     map.setLayoutProperty('labels-places', 'visibility', labels)
+    // Analysis overlays exist only inside Catalonia; elsewhere they stay hidden.
     for (const [key, ids] of Object.entries(TOGGLED_LAYERS)) {
-      const visibility = vis(layers[key as keyof typeof TOGGLED_LAYERS])
+      const visibility = vis(coverage === 'full' && layers[key as keyof typeof TOGGLED_LAYERS])
       for (const id of ids) map.setLayoutProperty(id, 'visibility', visibility)
     }
     // In 2D terrain stays off; the 2D transition removes it once its ease ends.
     if (useApp.getState().viewMode === '3d') syncTerrain(map)
-  }, [map, ready, layers, basemap])
+  }, [map, ready, layers, basemap, coverage])
 
   // 2D ⇄ 3D transitions. Skipped on the first run: the map already starts in 2D.
   const prevMode = useRef(viewMode)

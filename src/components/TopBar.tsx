@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Avatar, PEOPLE } from './Avatar'
+import { useApp } from '../store'
 
 const collaborators = [PEOPLE.jordi, PEOPLE.marta, PEOPLE.pere, PEOPLE.a]
 
 export function TopBar() {
   const [copied, setCopied] = useState(false)
+  const available = useApp((s) => s.coverage) === 'full'
 
   useEffect(() => {
     if (!copied) return
@@ -46,11 +48,18 @@ export function TopBar() {
         </nav>
       </div>
 
-      {/* Verdict chip */}
-      <div className="flex items-center py-1.5 px-3 rounded-full gap-2 bg-[#FDF4DC] border border-[#F1D68A]">
-        <div className="rounded-full shrink-0 bg-[#E3A008] size-2" />
-        <span className="font-semibold text-[#7A5600] text-[13px]/4">Buildable with conditions</span>
-      </div>
+      {/* Verdict chip (neutral grey outside the analysis area) */}
+      {available ? (
+        <div className="flex items-center py-1.5 px-3 rounded-full gap-2 bg-[#FDF4DC] border border-[#F1D68A]">
+          <div className="rounded-full shrink-0 bg-[#E3A008] size-2" />
+          <span className="font-semibold text-[#7A5600] text-[13px]/4">Buildable with conditions</span>
+        </div>
+      ) : (
+        <div className="flex items-center py-1.5 px-3 rounded-full gap-2 bg-[#F2F3F5] border border-[#E3E5E8]">
+          <div className="rounded-full shrink-0 bg-[#9CA3AF] size-2" />
+          <span className="font-semibold text-[#6B7280] text-[13px]/4">Analysis not available</span>
+        </div>
+      )}
 
       {/* Collaborators + share */}
       <div className="flex items-center gap-3.5">
