@@ -10,8 +10,8 @@ import math
 from collections import Counter
 from typing import Any
 
-from .fields import BY_KEY, CLASS_ORDER, Field
-from .models import Aggregate, Measurement
+from .fields import BY_KEY, CLASS_ORDER, TEAM_BY_KEY, Field
+from .models import Aggregate, AreaSummary, Measurement, TeamValue
 
 STATUSES = ("ok", "absent", "out_of_coverage", "failed", "licence_restricted")
 # When no sample is ok, report the most informative status seen.
@@ -115,6 +115,98 @@ def _sort_key(key: str, v: Any) -> float:
     if isinstance(v, (int, float)):
         return float(v)
     return float(_rank(key, v))
+
+
+# ---------- Team values ----------
+
+
+def check_team_value(key: str, value: Any) -> Any:
+    """The value to store for `key`, or ValueError. Team keys have fixed input types; a Locatan key
+    takes what that field holds (number, text or yes/no)."""
+    if key in TEAM_BY_KEY:
+        f = TEAM_BY_KEY[key]
+        if f.input == "number":
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise ValueError(f"{f.label} must be a number")
+            if key == "team.plot_area_m2" and value <= 0:
+                raise ValueError("Plot area must be more than 0")
+            return value
+        if f.input == "choice":
+            if value not in f.choices:
+                raise ValueError(f"{f.label} must be one of: {', '.join(f.choices)}")
+            return value
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{f.label} must be text")
+        return value.strip()
+    if key not in BY_KEY:
+        raise ValueError(f"Unknown field {key}")
+    if value is None or isinstance(value, (dict, list)) or (isinstance(value, float) and not math.isfinite(value)):
+        raise ValueError("Give a number, text or true/false")
+    return value.strip() if isinstance(value, str) else value
+
+
+def team_measurement(tv: TeamValue, replaces: Measurement | None) -> Measurement:
+    """CLAUDE.md "The users are a provider too": a team value as a cited Measurement."""
+    team_field, field = TEAM_BY_KEY.get(tv.key), BY_KEY.get(tv.key)
+    label = team_field.label if team_field else field.label if field else tv.key
+    unit = tv.unit or (team_field.unit if team_field else replaces.unit if replaces else None)
+    return Measurement(
+        key=tv.key, provider="team", label=label, value=tv.value, unit=unit, status="ok",
+        grain=field.grain if field else "plot", source=f"Entered by {tv.author}",
+        dataset_vintage=tv.entered_at[:10], confidence=None, notes=tv.note,
+        replaces=replaces if replaces is not None and replaces.provider == "locatan" else None,
+    )
+
+
+def with_team_values(measurements: dict[str, Measurement], team: dict[str, TeamValue]) -> dict[str, Measurement]:
+    """The measurements checks and cards use: Locatan's, with each team value standing in for its key.
+    Neither input is changed; removing a team value brings the Locatan value back."""
+    out = dict(measurements)
+    for key, tv in team.items():
+        out[key] = team_measurement(tv, measurements.get(key))
+    return out
+
+
+# ---------- Plot area: the drawn outline is not the plot ----------
+
+AREA_MISMATCH = 0.20  # drawn and stated areas further apart than this get a note
+
+
+def round_sig(x: float, digits: int = 2) -> float:
+    """3,827 -> 3,800; 1,025 -> 1,000; 245 -> 250. A drawing is not more precise than that."""
+    if x <= 0:
+        return 0
+    step = 10 ** (int(math.floor(math.log10(x))) - digits + 1)
+    return float(math.floor(x / step + 0.5) * step)  # half up: round() would give 245 -> 240
+
+
+def fmt_area(m2: float) -> str:
+    return f"{m2:,.0f} m²"
+
+
+def area_summary(drawn_m2: float, stated: Measurement | None) -> AreaSummary:
+    drawn = Measurement(
+        key="drawn_area_m2", provider="team", label="Outline drawn on the map", value=round_sig(drawn_m2),
+        unit="m2", status="ok", grain="plot", source="Computed from the outline drawn on the map",
+        confidence="low", notes="Measured from the drawing, not a surveyed or legal area. Rounded.",
+    )
+    if stated is None or stated.status != "ok" or not isinstance(stated.value, (int, float)) or stated.value <= 0:
+        return AreaSummary(drawn=drawn, stated=None)
+    ratio = drawn_m2 / stated.value
+    note = None
+    if abs(ratio - 1) > AREA_MISMATCH:
+        who = stated.source[:1].lower() + stated.source[1:] if stated.source else "the team"
+        if ratio >= 1.5:
+            size = f"{ratio:.1f} × the plot area"
+        elif ratio > 1:
+            size = f"{(ratio - 1) * 100:.0f}% larger than the plot area"
+        else:
+            size = f"{(1 - ratio) * 100:.0f}% smaller than the plot area"
+        cover = "only the lot" if ratio > 1 else "the whole lot"
+        note = (f"The outline drawn on the map (≈ {fmt_area(drawn.value)}) is {size} {who} "
+                f"({fmt_area(stated.value)}). Check that the drawing covers {cover} you are assessing: "
+                f"the results describe the drawn area.")
+    return AreaSummary(drawn=drawn, stated=stated, note=note)
 
 
 # ---------- Words for the checks panel and the report ----------

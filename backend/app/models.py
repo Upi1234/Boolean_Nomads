@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
 Status = Literal["ok", "absent", "out_of_coverage", "failed", "licence_restricted"]
@@ -42,6 +42,34 @@ class Measurement(BaseModel):
     confidence: str | None = None
     notes: str | None = None
     aggregate: Aggregate | None = None
+    # A team value stands in for this Locatan measurement (shown in the same popover). None otherwise.
+    replaces: Measurement | None = None
+
+
+class TeamValue(BaseModel):
+    """A value typed in by someone using the project. Stored apart; never written over Locatan data."""
+
+    key: str
+    value: Any
+    unit: str | None = None
+    author: str
+    note: str | None = None
+    entered_at: str
+
+
+class TeamValueIn(BaseModel):
+    value: Any
+    unit: str | None = None
+    author: str = Field(min_length=1, max_length=80)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class AreaSummary(BaseModel):
+    """What the report may say about size. The drawn outline is never presented as the plot area."""
+
+    drawn: Measurement  # outline drawn on the map, rounded to 2 significant figures
+    stated: Measurement | None = None  # team.plot_area_m2: listing, deed, cadastre, surveyor
+    note: str | None = None  # set when drawn and stated disagree by more than AREA_MISMATCH
 
 
 class Rule(BaseModel):
@@ -115,6 +143,21 @@ class CharacteristicRequest(BaseModel):
     intent: Intent = "house"
 
 
+class ResultsRequest(BaseModel):
+    """The configure step's choice: `analysis.queue` and `analysis.intent` of frontend/src/store.ts."""
+
+    ids: list[CharacteristicId] = Field(min_length=1)
+    intent: Intent = "house"
+
+
+class ResultsResponse(_Camel):
+    """Every selected result in one call, plus the verdict over exactly that selection."""
+
+    results: dict[str, CharacteristicResult]  # by characteristic id, in the order asked
+    verdict: Verdict
+    area: AreaSummary | None = None  # for the report header: drawn outline vs stated plot area
+
+
 class TeamSections(BaseModel):
     planning_legal: str = ""
     site_visit: str = ""
@@ -124,11 +167,13 @@ class Project(BaseModel):
     id: str
     name: str
     polygon: dict[str, Any]  # GeoJSON Polygon geometry, WGS84
-    area_m2: float
+    area_m2: float  # exact area of the drawn outline, for sampling. Show `area` instead.
+    area: AreaSummary | None = None
     centroid: tuple[float, float]  # (lng, lat), inside the polygon
     preset: str = "apartment_block"
     rules: list[Rule] = Field(default_factory=list)
-    measurements: dict[str, Measurement] = Field(default_factory=dict)
+    measurements: dict[str, Measurement] = Field(default_factory=dict)  # Locatan only
+    team_values: dict[str, TeamValue] = Field(default_factory=dict)  # by key
     checks: list[Check] = Field(default_factory=list)
     verdict: Verdict | None = None
     samples: list[Sample] = Field(default_factory=list)
@@ -146,8 +191,23 @@ class Project(BaseModel):
 
 
 class ProjectCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
-    polygon: dict[str, Any]
+    """Either `polygon` (GeoJSON Polygon or Feature) or `vertices`, the frontend's `analysis.vertices`:
+    [lng, lat] corners, ring not closed. The drawn plot has no name in the frontend, hence the default."""
+
+    name: str = Field(default="Untitled plot", min_length=1, max_length=120)
+    polygon: dict[str, Any] | None = None
+    vertices: list[tuple[float, float]] | None = None
+
+    @model_validator(mode="after")
+    def _one_shape(self) -> "ProjectCreate":
+        if self.polygon is None:
+            if not self.vertices or len(self.vertices) < 3:
+                raise ValueError("Give a polygon, or at least three vertices")
+            ring = [list(v) for v in self.vertices]
+            if ring[0] != ring[-1]:
+                ring.append(ring[0])
+            self.polygon = {"type": "Polygon", "coordinates": [ring]}
+        return self
 
 
 class ProjectUpdate(BaseModel):

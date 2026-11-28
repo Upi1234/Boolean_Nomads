@@ -28,8 +28,9 @@ also editable by the team: an empty one can be filled, a filled one can be corre
 
 Two blocks open the document before the numbered sections:
 
-- **Header** (CODE): project name, date analysed, plot area, centroid coordinates,
-  municipality, small static map of the polygon.
+- **Header** (CODE + TEAM): project name, date analysed, the drawn outline's area and the plot
+  area the team stated (see [Plot area](#plot-area)), centroid coordinates, municipality, small
+  static map of the polygon.
 - **Summary and criteria checklist** (CODE + LLM): verdict line ("Meets 7 of 9 criteria,
   1 deal-breaker failed: flood risk"), then one row per rule: label, measured value + unit,
   condition, result mark, source. Two or three sentences of LLM prose under it.
@@ -42,7 +43,7 @@ never "plot".
 
 | # | Section | Fill | Content and Locatan fields |
 |---|---|---|---|
-| 1 | Site identification | API + CODE | Address (geocode, when the user searched one), centroid coordinates, plot area (from the polygon). `municipality`, `comarca`, jurisdictions from `resolved_location` (returned by every fetch), census tract code from `declared_rent_reference.value.tract.code` |
+| 1 | Site identification | API + CODE + TEAM | Address (geocode, when the user searched one), centroid coordinates, outline drawn on the map (≈, rounded) and plot area (team value `team.plot_area_m2`), see [Plot area](#plot-area). `municipality`, `comarca`, jurisdictions from `resolved_location` (returned by every fetch), census tract code from `declared_rent_reference.value.tract.code` |
 | 2 | Planning and legal | TEAM | Team values `team.planning_class`, `team.permitted_use`, `team.max_height_m`, `team.setback_m`, then a free-text box with the prompt: "Protections, easements, anything else from the ajuntament." Fixed disclaimer above it. Locatan zoning (`zoning_class`, `buildable_status_note`) covers the Barcelona metropolitan area only; where it returns a value, it is shown and the team can correct it. Cadastre needs Enrich (€0.25 per parcel) |
 | 3 | Topography | API + CODE | `elevation_m` S (min, max, mean, height difference), `slope_deg` S (max and mean; show % too: tan(deg) × 100), `aspect_cardinal` S (most common) |
 | 4 | Ground and soil | API | Labelled "indicative, not a geotechnical survey". `soil_texture_class`, `bedrock_depth_m`. Both low confidence and often `failed`; the team corrects them once a geotechnical survey exists |
@@ -77,6 +78,7 @@ Fields Locatan never returns, with fixed input types so rules can test them:
 
 | Key | Section | Input | Unit |
 |---|---|---|---|
+| `team.plot_area_m2` | 1 | number, > 0 (note says where from: listing, deed, Catastro, surveyor) | m2 |
 | `team.planning_class` | 2 | choice: urban, developable, rural, other | — |
 | `team.permitted_use` | 2 | text | — |
 | `team.max_height_m` | 2 | number | m |
@@ -87,7 +89,33 @@ Fields Locatan never returns, with fixed input types so rules can test them:
 | `team.road_access` | 9 | choice: paved, unpaved, none | — |
 
 Add to this list only after agreeing it in chat. Free-text observations go in the Planning and
-legal or Site visit box, not here.
+legal or Site visit box, not here. Choice values are stored as `urban`, `developable`, `rural`,
+`other`; `at_the_plot`, `nearby`, `none`; `paved`, `unpaved`, `none`.
+
+The cards use these values: water and sewer (both needed, otherwise the card stays unknown),
+road access (the worst of the team's access and the main-road distance) and the planning class
+(shown on the land card, which stays unknown: rule 4).
+
+## Plot area
+
+A drawn outline is never the plot. Even a careful trace is off by 10 to 20%, and it may cover a
+different lot altogether (a listing can sell one 1,025 m² strip of a 4,491 m² cadastral parcel).
+So the report never calls the drawn area "plot area".
+
+- **Outline drawn on the map** (CODE): the polygon's area rounded to 2 significant figures,
+  shown as "≈ 3,800 m²" with the citation "Computed from the outline drawn on the map",
+  confidence low, note "Measured from the drawing, not a surveyed or legal area." It drives the
+  sampling only, never a check.
+- **Plot area** (TEAM, `team.plot_area_m2`): what the listing, the deed, Catastro or a surveyor
+  says, with author, date and the note naming the source. "No data · Add value" until entered.
+- **Mismatch note** (CODE): when the two differ by more than 20%, the header shows, for example,
+  "The outline drawn on the map (≈ 3,800 m²) is 3.7 × the plot area entered by Anna (1,025 m²).
+  Check that the drawing covers only the lot you are assessing: the results describe the drawn
+  area." It is a note, not a check, and nothing changes the drawing by itself.
+- The cards and the report say "the drawn area" wherever they describe what was measured.
+
+API: `Project.area` = `{drawn, stated, note}` (`drawn` and `stated` are Measurements), also
+returned by `POST /api/projects/{id}/results`.
 
 ## Fetching
 

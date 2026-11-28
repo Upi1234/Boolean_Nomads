@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .fields import BY_KEY, CLASS_ORDER
+from .fields import BY_KEY, CLASS_ORDER, TEAM_BY_KEY
 from .measure import describe
 from .models import Check, Measurement, Rule, Verdict
 
@@ -120,5 +120,5 @@ def verdict(checks: list[Check]) -> Verdict:
 
 
 def rule_fields() -> list[str]:
-    """Field keys a rule may use: the measured keys with a scalar value."""
-    return [k for k, f in BY_KEY.items() if k != "declared_rent_reference"]
+    """Field keys a rule may use: the measured keys with a scalar value, and the team fields."""
+    return [k for k in BY_KEY if k != "declared_rent_reference"] + list(TEAM_BY_KEY)

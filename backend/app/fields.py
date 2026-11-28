@@ -119,6 +119,36 @@ FIELDS: list[Field] = [
 ]
 
 BY_KEY: dict[str, Field] = {f.key: f for f in FIELDS}
+
+
+# ---------- Team values: fields Locatan never returns (REPORT_SPEC "Team values") ----------
+
+
+@dataclass(frozen=True)
+class TeamField:
+    key: str
+    label: str
+    section: int
+    input: Literal["choice", "number", "text"]
+    unit: str | None = None
+    choices: tuple[str, ...] = ()
+
+
+_CONNECTION = ("at_the_plot", "nearby", "none")
+
+TEAM_FIELDS: list[TeamField] = [
+    # Stated by the listing, the deed, the cadastre or a surveyor: never the drawn outline.
+    TeamField("team.plot_area_m2", "Plot area", 1, "number", "m2"),
+    TeamField("team.planning_class", "Planning class", 2, "choice", choices=("urban", "developable", "rural", "other")),
+    TeamField("team.permitted_use", "Permitted use", 2, "text"),
+    TeamField("team.max_height_m", "Maximum height", 2, "number", "m"),
+    TeamField("team.setback_m", "Setback", 2, "number", "m"),
+    TeamField("team.water_connection", "Water connection", 8, "choice", choices=_CONNECTION),
+    TeamField("team.sewer_connection", "Sewer connection", 8, "choice", choices=_CONNECTION),
+    TeamField("team.gas_connection", "Gas connection", 8, "choice", choices=_CONNECTION),
+    TeamField("team.road_access", "Road access to the plot", 9, "choice", choices=("paved", "unpaved", "none")),
+]
+TEAM_BY_KEY: dict[str, TeamField] = {f.key: f for f in TEAM_FIELDS}
 SAMPLE_KEYS = [f.key for f in FIELDS if f.where == "sample"]
 CENTROID_KEYS = [f.key for f in FIELDS if f.where == "centroid"]
 SLOW_KEYS = [f.key for f in FIELDS if f.where == "slow"]

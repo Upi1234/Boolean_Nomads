@@ -9,8 +9,8 @@ import httpx
 
 from . import characteristics, locatan, rules
 from .fields import CENTROID_KEYS, SAMPLE_KEYS, SLOW_KEYS, chunks
-from .measure import aggregate, from_raw
-from .models import CharacteristicResult, Project, Sample
+from .measure import aggregate, area_summary, from_raw, with_team_values
+from .models import CharacteristicResult, Measurement, Project, ResultsResponse, Sample
 from .sampling import sample
 
 
@@ -69,27 +69,66 @@ async def analyse(p: Project) -> Project:
     return p
 
 
-async def analyse_characteristic(p: Project, cid: str, intent: str) -> CharacteristicResult:
-    """One card of the analysis flow. Fetches only what this characteristic needs (cached per point)."""
-    info = characteristics.INFO[cid]
+async def _fetch_needs(p: Project, cids: list[str]) -> None:
+    """Fetch only what these characteristics need and is not measured yet (Locatan answers are cached per point)."""
+    needs = {n for cid in cids for n in characteristics.INFO[cid].needs}
     async with httpx.AsyncClient() as client:
-        if "samples" in info.needs and (not p.samples or not _have(p, SAMPLE_KEYS)):
+        if "samples" in needs and (not p.samples or not _have(p, SAMPLE_KEYS)):
             await _fetch_samples(client, p)
-        if "centroid" in info.needs and not _have(p, CENTROID_KEYS):
+        if "centroid" in needs and not _have(p, CENTROID_KEYS):
             await _fetch_centroid(client, p, CENTROID_KEYS)
-    p.intent = intent  # type: ignore[assignment]
-    result = characteristics.build(
+
+
+def effective(p: Project) -> dict[str, Measurement]:
+    """Locatan measurements with the team values standing in for their keys."""
+    return with_team_values(p.measurements, p.team_values)
+
+
+def _build(p: Project, cid: str, intent: str) -> CharacteristicResult:
+    return characteristics.build(
         cid, polygon=p.polygon, centroid=p.centroid, samples=p.samples, spacing_m=p.sample_spacing_m or 0,
-        measurements=p.measurements, intent=intent,
+        measurements=effective(p), intent=intent,
     )
+
+
+async def analyse_characteristic(p: Project, cid: str, intent: str) -> CharacteristicResult:
+    """One card of the analysis flow. Call these one after another, not in parallel (each saves the project)."""
+    await _fetch_needs(p, [cid])
+    p.intent = intent  # type: ignore[assignment]
+    result = _build(p, cid, intent)
     p.results[cid] = result
     p.results_verdict = characteristics.verdict(list(p.results.values()))
     p.analysed_at = now_iso()
     return result
 
 
-def recheck(p: Project) -> Project:
-    """Re-run the criteria on the stored measurements, without refetching Locatan."""
-    p.checks = rules.evaluate(p.rules, p.measurements) if p.measurements else []
-    p.verdict = rules.verdict(p.checks) if p.checks else None
+async def analyse_selection(p: Project, cids: list[str], intent: str) -> ResultsResponse:
+    """The whole configure-step selection at once. Results and verdict cover exactly `cids`:
+    a characteristic left out this time is dropped, so the verdict never counts stale cards."""
+    cids = list(dict.fromkeys(cids))
+    await _fetch_needs(p, cids)
+    p.intent = intent  # type: ignore[assignment]
+    p.results = {cid: _build(p, cid, intent) for cid in cids}
+    p.results_verdict = characteristics.verdict(list(p.results.values()))
+    p.analysed_at = now_iso()
+    refresh_area(p)
+    return ResultsResponse(results=p.results, verdict=p.results_verdict, area=p.area)
+
+
+def refresh_area(p: Project) -> Project:
+    """The area block the report shows: the drawn outline (rounded) and the plot area the team stated."""
+    ms = effective(p)
+    p.area = area_summary(p.area_m2, ms.get("team.plot_area_m2"))
     return p
+
+
+def recheck(p: Project) -> Project:
+    """Re-run checks, cards and the area block on the stored data, without refetching Locatan.
+    Called after every change to rules or team values."""
+    ms = effective(p)
+    p.checks = rules.evaluate(p.rules, ms) if p.measurements or p.team_values else []
+    p.verdict = rules.verdict(p.checks) if p.checks else None
+    if p.results:  # cards already shown: rebuild them with the same intent, so a team value shows at once
+        p.results = {cid: _build(p, cid, p.intent) for cid in p.results}
+        p.results_verdict = characteristics.verdict(list(p.results.values()))
+    return refresh_area(p)

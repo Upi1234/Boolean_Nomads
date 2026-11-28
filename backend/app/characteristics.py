@@ -41,25 +41,27 @@ class CharacteristicInfo:
     description: str
     source: str
     needs: tuple[Needs, ...]
+    analysing_hint: str  # generating card: what is being read (frontend `analysingHint`)
+    default_selected: bool = True  # pre-ticked in the configure step (frontend `defaultSelected`)
 
 
 CHARACTERISTICS: list[CharacteristicInfo] = [
     CharacteristicInfo("terrain", "Terrain & slope", "How steep the land is and where",
-                       "ICGC · 2 m terrain model", ("samples",)),
+                       "ICGC · 2 m terrain model", ("samples",), "Slope model"),
     CharacteristicInfo("elevation", "Elevation", "Height range across the plot",
-                       "ICGC · 2 m terrain model", ("samples",)),
+                       "ICGC · 2 m terrain model", ("samples",), "Height range"),
     CharacteristicInfo("flood", "Flood risk", "River flood zones, 10 to 500-year",
-                       "MITECO · SNCZI and JRC flood maps", ("samples",)),
+                       "MITECO · SNCZI and JRC flood maps", ("samples",), "Flood zones"),
     CharacteristicInfo("electricity", "Electricity supply", "Nearest substation, high-voltage line, grid capacity",
-                       "OpenStreetMap power data · CNMC", ("centroid",)),
+                       "OpenStreetMap power data · CNMC", ("centroid",), "Nearest substation"),
     CharacteristicInfo("water", "Water & sewer", "Network on adjacent streets",
-                       "Not in Locatan · ask the ajuntament", ()),
+                       "Not in Locatan · ask the ajuntament", (), "Network on adjacent streets"),
     CharacteristicInfo("road", "Road access", "Nearest main road and railway",
-                       "OpenStreetMap", ("centroid",)),
+                       "OpenStreetMap", ("centroid",), "Nearest main road"),
     CharacteristicInfo("land", "Land cover", "What covers the land today (not the planning class)",
-                       "ICGC · land cover map 2024", ("samples",)),
+                       "ICGC · land cover map 2024", ("samples",), "Land cover map"),
     CharacteristicInfo("protected", "Protected areas", "Natura 2000 sites in and near the plot",
-                       "EEA · Natura 2000", ("samples", "centroid")),
+                       "EEA · Natura 2000", ("samples", "centroid"), "Natura 2000", default_selected=False),
 ]
 INFO: dict[str, CharacteristicInfo] = {c.id: c for c in CHARACTERISTICS}
 
@@ -72,10 +74,20 @@ TERRAIN = {"house": (12, 30), "extension": (12, 30), "agricultural": (15, 35)}
 ELEVATION = {"house": (10, 30), "extension": (5, 20), "agricultural": (15, 40)}
 # electricity: straight-line distance to the nearest substation (good up to, red flag above), metres
 ELECTRICITY = {"house": (2000, 10_000), "extension": (2000, 10_000), "agricultural": (3000, 15_000)}
-# road: straight-line distance to the nearest motorway, trunk or primary road (good up to, red flag above), metres
-ROAD = {"house": (1000, 5000), "extension": (1000, 5000), "agricultural": (2000, 10_000)}
+# road: straight-line distance to the nearest motorway, trunk or primary road (good up to, red flag above), metres.
+# A house is reached by local streets, so a main road a few km away is normal; heavy farm traffic needs it closer.
+ROAD = {"house": (5000, 15_000), "extension": (5000, 15_000), "agricultural": (2000, 10_000)}
 FLOOD_NEAR_M = 200  # dry plot, but flooded ground this close: look at
 NATURA_NEAR_M = 500
+STEEP_PCT = 25  # a sample point steeper than this counts as steep
+
+# Team values (fields.py TEAM_FIELDS) -> card status. Only what the team entered; never a guess.
+CONNECTION_STATUS: dict[str, ResultStatus] = {"at_the_plot": "good", "nearby": "look", "none": "flag"}
+CONNECTION_WORDS = {"at_the_plot": "At the plot", "nearby": "Nearby, not at the plot", "none": "None"}
+ACCESS_STATUS: dict[str, ResultStatus] = {"paved": "good", "unpaved": "look", "none": "flag"}
+ACCESS_WORDS = {"paved": "Paved road at the plot", "unpaved": "Unpaved track at the plot", "none": "No road to the plot"}
+PLANNING_WORDS = {"urban": "Urban", "developable": "Developable", "rural": "Rural", "other": "Other"}
+_RISK = {"flag": 0, "look": 1, "good": 2}
 
 
 @dataclass
@@ -120,16 +132,27 @@ def _slope_class(deg: float) -> str:
 
 
 def _source_line(ms: list[Measurement]) -> str:
-    """'Source: A · 2024; B · 2026-03', one entry per source name (first vintage seen)."""
+    """'Source: A · 2024; B · 2026-03', one entry per source name (first vintage seen).
+    A source that gives no date says so, instead of looking current."""
     seen: dict[str, str] = {}
     for m in ms:
         if m.status != "ok" or not m.source:
             continue
         name = m.source.split(" (")[0]
         if name not in seen:
-            seen[name] = f"{name} · {m.dataset_vintage[:10]}" if m.dataset_vintage else name
+            seen[name] = f"{name} · {m.dataset_vintage[:10] if m.dataset_vintage else 'date not given'}"
     parts = list(seen.values())[:3]
-    return "Source: " + "; ".join(parts) if parts else "Source: no data returned for this plot"
+    return "Source: " + "; ".join(parts) if parts else "Source: no data returned for the drawn area"
+
+
+def _worst(statuses: list[ResultStatus]) -> ResultStatus:
+    known = [s for s in statuses if s in _RISK]
+    return min(known, key=_RISK.__getitem__) if known else "unknown"
+
+
+def _by(m: Measurement | None) -> str:
+    """' (entered by Anna)' for a team value, so the card never passes it off as source data."""
+    return f" ({m.source[:1].lower()}{m.source[1:]})" if m is not None and m.provider == "team" and m.source else ""
 
 
 def _cell(s: Sample, spacing: float, plot: Polygon) -> Polygon | None:
@@ -153,7 +176,7 @@ def _cells(ctx: Ctx, props_of: Callable[[Sample], dict[str, Any] | None]) -> dic
 
 def _unknown(cid: CharacteristicId, ctx: Ctx, caption: str, meaning: str, rows: list[tuple[str, str]]) -> CharacteristicResult:
     return CharacteristicResult(
-        id=cid, status="unknown", summary="No data for this plot", metric="No data", metric_caption=caption,
+        id=cid, status="unknown", summary="No data for the drawn area", metric="No data", metric_caption=caption,
         meaning=meaning, rows=rows, source_line=_source_line(ctx.used), measurements=list(ctx.used),
     )
 
@@ -170,22 +193,33 @@ def terrain(ctx: Ctx) -> CharacteristicResult:
     aspect = ctx.ok("aspect_cardinal")
     vals = [v for _, v in ctx.sample_values("slope_deg") if isinstance(v, (int, float))]
     if not vals:
-        return _unknown("terrain", ctx, "median slope across the plot",
-                        "Locatan returned no slope for this plot.", [("Median slope", "No data")])
+        return _unknown("terrain", ctx, "median slope across the drawn area",
+                        "Locatan returned no slope for the drawn area.", [("Median slope", "No data")])
     pcts = [_pct(v) for v in vals]
+    n = len(pcts)
     median, top = statistics.median(pcts), max(pcts)
-    steep = sum(p > 25 for p in pcts)
+    steep = sum(p > STEEP_PCT for p in pcts)
     good_max, flag_above = TERRAIN.get(ctx.intent, TERRAIN["house"])
-    status: ResultStatus = "flag" if median > flag_above else "good" if median <= good_max and steep == 0 else "look"
+    # Most of the area steep is a red flag even when the median sits just under the line.
+    if median > flag_above or steep * 2 > n:
+        status: ResultStatus = "flag"
+    elif median <= good_max and steep == 0:
+        status = "good"
+    else:
+        status = "look"
     meaning = {
-        "good": "The plot is close to flat. Foundations and access should need no special earthworks.",
-        "look": "Parts of the plot are sloped. Expect some earthworks, a retaining wall or a stepped foundation.",
-        "flag": "The plot is steep across most of its area. Building needs major earthworks; check the cost early.",
+        "good": "The drawn area is close to flat. Foundations and access should need no special earthworks.",
+        "look": (f"{steep} of {n} sample points are steeper than {STEEP_PCT}%. Expect some earthworks, a retaining "
+                 "wall or a stepped foundation on the steeper part." if steep else
+                 "The drawn area slopes gently throughout. Expect some earthworks and a stepped foundation."),
+        "flag": (f"Most of the drawn area is steep: {steep} of {n} sample points are steeper than {STEEP_PCT}% "
+                 f"and the median slope is {_num(median)}%. Building needs major earthworks, retaining walls "
+                 "or terracing; check the cost early."),
     }[status]
     rows = [
         ("Median slope", f"{_num(median)}%"),
         ("Steepest point", f"{_num(top)}%"),
-        ("Steeper than 25%", f"{steep} of {len(pcts)} sample points"),
+        (f"Steeper than {STEEP_PCT}%", f"{steep} of {n} sample points"),
     ]
     if aspect:
         rows.append(("Faces", str(aspect).replace("_", " ")))
@@ -193,8 +227,8 @@ def terrain(ctx: Ctx) -> CharacteristicResult:
         {"fill": SLOPE_FILLS[_slope_class(s.values["slope_deg"])], "fillOpacity": 0.7}
         if isinstance(s.values.get("slope_deg"), (int, float)) else None)))
     return CharacteristicResult(
-        id="terrain", status=status, summary=f"Median {_num(median)}% · {steep} of {len(pcts)} points over 25%",
-        metric=f"{_num(median)}%", metric_caption="median slope across the plot", meaning=meaning, rows=rows,
+        id="terrain", status=status, summary=f"Median {_num(median)}% · {steep} of {n} points over {STEEP_PCT}%",
+        metric=f"{_num(median)}%", metric_caption="median slope across the drawn area", meaning=meaning, rows=rows,
         source_line=_source_line(ctx.used), measurements=list(ctx.used), layer=layer,
     )
 
@@ -203,8 +237,8 @@ def elevation(ctx: Ctx) -> CharacteristicResult:
     m = ctx.m("elevation_m")
     pts = [(s, v) for s, v in ctx.sample_values("elevation_m") if isinstance(v, (int, float))]
     if m is None or m.status != "ok" or not pts:
-        return _unknown("elevation", ctx, "height difference across the plot",
-                        "Locatan returned no elevation for this plot.", [("Height range", "No data")])
+        return _unknown("elevation", ctx, "height difference across the drawn area",
+                        "Locatan returned no elevation for the drawn area.", [("Height range", "No data")])
     low, high = min(pts, key=lambda p: p[1]), max(pts, key=lambda p: p[1])
     diff = high[1] - low[1]
     dg = 1 if diff < 10 else 0  # "146.2–146.9 m", not "146–146 m"
@@ -213,7 +247,7 @@ def elevation(ctx: Ctx) -> CharacteristicResult:
     meaning = {
         "good": "A small height difference. The building can sit on one level without large earthworks.",
         "look": "A moderate height difference. Plan the building along the slope to keep earthworks small.",
-        "flag": "A large height difference across the plot. Expect terraces or a split-level design.",
+        "flag": "A large height difference across the drawn area. Expect terraces or a split-level design.",
     }[status]
     layer = ResultLayer(
         features={"type": "FeatureCollection", "features": []},
@@ -223,7 +257,7 @@ def elevation(ctx: Ctx) -> CharacteristicResult:
     return CharacteristicResult(
         id="elevation", status=status,
         summary=f"{_num(low[1], dg)}–{_num(high[1], dg)} m · {_num(diff, dg)} m difference",
-        metric=f"{_num(diff, dg)} m", metric_caption="height difference across the plot", meaning=meaning,
+        metric=f"{_num(diff, dg)} m", metric_caption="height difference across the drawn area", meaning=meaning,
         rows=[("Lowest point", f"{_num(low[1], dg)} m"), ("Highest point", f"{_num(high[1], dg)} m"),
               ("Sample points", f"{len(pts)} of {len(ctx.samples)}")],
         source_line=_source_line(ctx.used), measurements=list(ctx.used), layer=layer,
@@ -236,7 +270,7 @@ def flood(ctx: Ctx) -> CharacteristicResult:
     jrc100, near, water = (ctx.m(k) for k in ("flood_depth_100y_jrc_m", "flood_cell_distance_100y_jrc_m", "water_distance_m"))
     if plain is None or plain.status != "ok":
         return _unknown("flood", ctx, "of sample points in the river floodplain",
-                        "The flood maps did not answer for this plot. Treat flood risk as unknown.",
+                        "The flood maps did not answer for the drawn area. Treat flood risk as unknown.",
                         [("River floodplain", "No data")])
 
     # A sample point is wet when either map floods it: the JRC 500-year floodplain or any MITECO zone.
@@ -262,17 +296,17 @@ def flood(ctx: Ctx) -> CharacteristicResult:
         summary = "Inside a mapped river flood zone"
         if d100 is not None and d100.status == "ok":
             summary += f" · 100-year depth up to {d100.value:.1f} m"
-        meaning = ("Part of the plot floods in the official river flood maps. Expect a flood study and possible "
+        meaning = ("Part of the drawn area floods in the official river flood maps. Expect a flood study and possible "
                    "restrictions on where and how to build; check with the ACA and the ajuntament.")
     elif near_m is not None and near_m <= FLOOD_NEAR_M:
         status = "look"
         summary = f"Dry in the maps, but flooded ground {fmt_distance(near_m)} away"
-        meaning = ("The plot itself is outside the mapped flood zones, but flooded ground is very close. "
-                   "The maps use 90 m cells at best: check the lowest corner of the plot on site.")
+        meaning = ("The drawn area itself is outside the mapped flood zones, but flooded ground is very close. "
+                   "The maps use 90 m cells at best: check the lowest corner of the drawn area on site.")
     else:
         status = "good"
         summary = "Outside the 10, 100 and 500-year river flood zones"
-        meaning = ("The plot is outside the mapped river flood zones. These maps cover rivers only, "
+        meaning = ("The drawn area is outside the mapped river flood zones. These maps cover rivers only, "
                    "not heavy rain or small streams.")
 
     rows = [
@@ -307,20 +341,25 @@ def electricity(ctx: Ctx) -> CharacteristicResult:
                                               "grid_capacity_node_distance_m"))
     if sub is None:
         return _unknown("electricity", ctx, "to the nearest grid substation",
-                        "Locatan returned no grid data for this plot.", [("Nearest substation", "No data")])
+                        "Locatan returned no grid data for the drawn area.", [("Nearest substation", "No data")])
     good_max, flag_above = ELECTRICITY.get(ctx.intent, ELECTRICITY["house"])
     status = _status_from(sub, good_max, flag_above)
     rows = [("Nearest substation", fmt_distance(sub))]
     if hv is not None:
         rows.append(("Nearest high-voltage line", fmt_distance(hv) + (f" · {_num(kv)} kV" if kv else "")))
     if cap is not None:
-        rows.append((f"Free demand capacity{f' at {node}' if node else ''}", f"{_num(cap, 1)} MW"))
+        # CNMC publishes capacity for large new demand at a substation node, not for a household supply.
+        rows.append(("Capacity for large new loads (CNMC, informative)",
+                     f"{_num(cap, 1)} MW" + (f" at the {node} node" if node else "")))
     if node_d is not None:
         rows.append(("Distance to that grid node", fmt_distance(node_d)))
     meaning = ("Low-voltage lines are not in the open data, so the exact connection point is unknown. "
                "The distributor confirms capacity and the connection.")
+    if cap is not None:
+        meaning += (" The CNMC capacity figure is for large new connections at the substation node and is "
+                    "informative only: it does not say whether a house can be connected.")
     if status == "flag":
-        meaning = "The grid is far from the plot. A new connection may be long and costly. " + meaning
+        meaning = "The grid is far from the drawn area. A new connection may be long and costly. " + meaning
     summary = f"Substation {fmt_distance(sub)}" + (f" · {_num(kv)} kV line {fmt_distance(hv)}" if hv and kv else "")
     return CharacteristicResult(
         id="electricity", status=status, summary=summary, metric=fmt_distance(sub),
@@ -330,43 +369,84 @@ def electricity(ctx: Ctx) -> CharacteristicResult:
 
 
 def water(ctx: Ctx) -> CharacteristicResult:
+    """No open data: only what the team enters (team.water_connection, team.sewer_connection)."""
+    w, s = ctx.m("team.water_connection"), ctx.m("team.sewer_connection")
+    wv, sv = (m.value if m is not None and m.value in CONNECTION_STATUS else None for m in (w, s))
+
+    def row(m: Measurement | None, v: str | None) -> str:
+        return f"{CONNECTION_WORDS[v]}{_by(m)}" if v else "No data · ask the ajuntament"
+
+    rows = [("Water main", row(w, wv)), ("Sewer", row(s, sv))]
+    if wv is None and sv is None:
+        return CharacteristicResult(
+            id="water", status="unknown", summary="No public network data", metric="No data",
+            metric_caption="water and sewer networks are not in Locatan",
+            meaning="Municipal water and sewer maps are not public. Ask the ajuntament or the water company "
+                    "whether the street has both networks, then add the answer here.",
+            rows=rows, source_line="Source: none. Municipal network maps are not open data", measurements=[],
+        )
+    # Both are needed: with one still missing the card stays unknown (CLAUDE.md rule 3).
+    status = _worst([CONNECTION_STATUS[wv], CONNECTION_STATUS[sv]]) if wv and sv else "unknown"
+    missing = [label for label, v in (("water", wv), ("sewer", sv)) if v is None]
+    summary = f"Water: {CONNECTION_WORDS[wv].lower() if wv else 'no data'} · Sewer: {CONNECTION_WORDS[sv].lower() if sv else 'no data'}"
+    meaning = ("Entered by the team, not from open data. Confirm the connection points and fees with the water "
+               "company before buying.")
+    if missing:
+        meaning = f"No answer yet for the {' and '.join(missing)} network: ask the ajuntament. " + meaning
     return CharacteristicResult(
-        id="water", status="unknown", summary="No public network data", metric="No data",
-        metric_caption="water and sewer networks are not in Locatan",
-        meaning="Municipal water and sewer maps are not public. Ask the ajuntament or the water company "
-                "whether the street has both networks.",
-        rows=[("Water main", "No data · ask the ajuntament"), ("Sewer", "No data · ask the ajuntament")],
-        source_line="Source: none. Municipal network maps are not open data", measurements=[],
+        id="water", status=status, summary=summary,
+        metric=CONNECTION_WORDS[_least(wv, sv)] if wv and sv else "Partly known",
+        metric_caption="water and sewer connection, as entered by the team", meaning=meaning, rows=rows,
+        source_line=_source_line(ctx.used), measurements=list(ctx.used),
     )
+
+
+def _least(*values: str) -> str:
+    """The connection value with the worst status, for the card's headline."""
+    return min(values, key=lambda v: _RISK[CONNECTION_STATUS[v]])
 
 
 def road(ctx: Ctx) -> CharacteristicResult:
     d, name = ctx.ok("nearest_major_road_distance_m"), ctx.ok("nearest_major_road_name")
     rail, airport, airport_name = (ctx.ok(k) for k in ("nearest_rail_line_distance_m", "nearest_airport_distance_m",
                                                         "nearest_airport_name"))
-    if d is None:
-        return _unknown("road", ctx, "to the nearest main road", "Locatan returned no road data for this plot.",
-                        [("Nearest main road", "No data")])
-    good_max, flag_above = ROAD.get(ctx.intent, ROAD["house"])
-    status = _status_from(d, good_max, flag_above)
-    rows = [("Nearest main road", f"{name} · {fmt_distance(d)}" if name else fmt_distance(d))]
+    access_m = ctx.m("team.road_access")
+    access = access_m.value if access_m is not None and access_m.value in ACCESS_STATUS else None
+    access_row = ("Access to the plot", f"{ACCESS_WORDS[access]}{_by(access_m)}" if access else "No data · add after the site visit")
+    if d is None and access is None:
+        return _unknown("road", ctx, "to the nearest main road", "Locatan returned no road data for the drawn area.",
+                        [("Nearest main road", "No data"), access_row])
+    statuses: list[ResultStatus] = []
+    if d is not None:
+        good_max, flag_above = ROAD.get(ctx.intent, ROAD["house"])
+        statuses.append(_status_from(d, good_max, flag_above))
+    if access is not None:
+        statuses.append(ACCESS_STATUS[access])
+    status = _worst(statuses)
+    rows = [access_row]
+    if d is not None:
+        rows.append(("Nearest main road", f"{name} · {fmt_distance(d)}" if name else fmt_distance(d)))
     if rail is not None:
         rows.append(("Nearest railway line", fmt_distance(rail)))
     if airport is not None:
         rows.append(("Nearest airport", f"{airport_name} · {fmt_distance(airport)}" if airport_name else fmt_distance(airport)))
+    meaning = "Distances are straight lines to the mapped road. "
+    meaning += ("Access to the plot itself was entered by the team." if access else
+                "The street on the plot edge, its surface and gradient are not measured: check them on site and add the access here.")
+    parts = ([ACCESS_WORDS[access]] if access else []) + ([f"{name + ' · ' if name else ''}{fmt_distance(d)}"] if d is not None else [])
     return CharacteristicResult(
-        id="road", status=status, summary=f"{name + ' · ' if name else ''}{fmt_distance(d)}", metric=fmt_distance(d),
-        metric_caption="to the nearest motorway, trunk or primary road, in a straight line",
-        meaning="Distances are straight lines to the mapped road. The street on the plot edge, its surface and "
-                "gradient are not measured: check them on site.",
-        rows=rows, source_line=_source_line(ctx.used), measurements=list(ctx.used),
+        id="road", status=status, summary=" · ".join(parts),
+        metric=fmt_distance(d) if d is not None else ACCESS_WORDS[access],
+        metric_caption=("to the nearest motorway, trunk or primary road, in a straight line" if d is not None
+                        else "access to the plot, as entered by the team"),
+        meaning=meaning, rows=rows, source_line=_source_line(ctx.used), measurements=list(ctx.used),
     )
 
 
 def land(ctx: Ctx) -> CharacteristicResult:
     cover, use = ctx.m("land_cover_class"), ctx.m("land_use_class")
     if cover is None or cover.status != "ok":
-        return _unknown("land", ctx, "land cover today", "Locatan returned no land cover for this plot.",
+        return _unknown("land", ctx, "land cover today", "Locatan returned no land cover for the drawn area.",
                         [("Land cover", "No data")])
 
     def words(m: Measurement | None) -> str:
@@ -377,13 +457,25 @@ def land(ctx: Ctx) -> CharacteristicResult:
         return ", ".join(f"{k.replace('_', ' ')}" + (f" ({v} of {n} points)" if len(dist) > 1 else "") for k, v in dist.items())
 
     main = str(cover.value).replace("_", " ")
+    plan_m = ctx.m("team.planning_class")
+    plan = PLANNING_WORDS.get(plan_m.value) if plan_m is not None and plan_m.status == "ok" else None
+    meaning = "This is what covers the land now, from aerial mapping. "
+    if plan:
+        # Rule 4: a team-entered planning class does not make the card say anything about permission to build.
+        meaning += ("The planning class was entered by the team. It does not say whether building is permitted: "
+                    "confirm the plan's conditions with the ajuntament.")
+    else:
+        meaning += ("The planning class (urban, developable or rural) is not available from Locatan for this area: "
+                    "check it at the ajuntament and add it here.")
     return CharacteristicResult(
-        # Land cover says what is on the ground, not what the plan allows: the planning class stays unknown.
-        id="land", status="unknown", summary=f"{main[:1].upper() + main[1:]} today · planning class not available",
+        # Land cover says what is on the ground, not what the plan allows: the status stays unknown.
+        id="land", status="unknown",
+        summary=f"{main[:1].upper() + main[1:]} today · " + (f"planning class {plan.lower()}{_by(plan_m)}" if plan
+                                                              else "planning class not available"),
         metric=main[:1].upper() + main[1:], metric_caption="land cover today, not the planning class",
-        meaning="This is what covers the land now, from aerial mapping. The planning class (urban, buildable or "
-                "rural) is not available from Locatan for this area: check it at the ajuntament.",
-        rows=[("Land cover", words(cover)), ("Land use", words(use)), ("Planning class", "No data · ask the ajuntament")],
+        meaning=meaning,
+        rows=[("Land cover", words(cover)), ("Land use", words(use)),
+              ("Planning class", f"{plan}{_by(plan_m)}" if plan else "No data · ask the ajuntament")],
         source_line=_source_line(ctx.used), measurements=list(ctx.used),
         layer=ResultLayer(features={"type": "FeatureCollection", "features": []},
                           labels=[LayerLabel(at=ctx.centroid, text=main[:1].upper() + main[1:])]),
@@ -396,21 +488,21 @@ def protected(ctx: Ctx) -> CharacteristicResult:
                                              "nearest_natura2000_site_type"))
     if inside is None or inside.status != "ok":
         return _unknown("protected", ctx, "of sample points inside Natura 2000",
-                        "The protected-area data did not answer for this plot.", [("Natura 2000", "No data")])
+                        "The protected-area data did not answer for the drawn area.", [("Natura 2000", "No data")])
     flags = [v for _, v in ctx.sample_values("intersects_natura2000")]
     hit = sum(v is True for v in flags)
     share = 100 * hit / len(flags) if flags else 0
     if inside.value is True:
         status: ResultStatus = "flag"
         summary = "Inside a Natura 2000 site" + (f" · {name}" if name else "")
-        meaning = "Part of the plot lies in a Natura 2000 site. Works there need an environmental assessment and may be restricted."
+        meaning = "Part of the drawn area lies in a Natura 2000 site. Works there need an environmental assessment and may be restricted."
     elif dist is not None and dist <= NATURA_NEAR_M:
         status, summary = "look", f"Natura 2000 site {fmt_distance(dist)} away"
         meaning = "A Natura 2000 site is close. Works near its edge may need an environmental report."
     else:
         status = "good"
         summary = "Outside Natura 2000" + (f" · nearest {fmt_distance(dist)}" if dist is not None else "")
-        meaning = "No Natura 2000 site covers the plot. Nationally protected areas are checked separately."
+        meaning = "No Natura 2000 site covers the drawn area. Nationally protected areas are checked separately."
     rows = [("Natura 2000", "Inside" if inside.value else "Outside")]
     if dist is not None:
         site = f"{name} · " if name else ""
