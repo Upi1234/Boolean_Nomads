@@ -1,6 +1,11 @@
-node_modules
-dist
+node_modules/
+dist/
 *.local
 .DS_Store
 .env
+*.tsbuildinfo
 
+# backend
+.venv/
+__pycache__/
+*.db
