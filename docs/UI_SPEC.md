@@ -57,7 +57,7 @@ grey #9CA3AF. Status is always shown as dot + word, never colour alone.
 - Comment selected: its thread (author, time, text), reply box, Resolve button.
   Nothing selected: list of all notes and comments, newest first.
 - No @mentions, no attachments, no live sync. The panel refetches the project every 15 s and on focus.
-- Below: "Planning and legal" and "Site visit" textareas with a Save state. Same data as report sections 8 and 9.
+- Below: "Planning and legal" and "Site visit" textareas with a Save state. Same data as report sections 2 and 11.
 - Sign-off chips and Go / No-go buttons from the sketch are a Could item. Do not build unless PLAN.md says so.
 
 ## Landing `/`

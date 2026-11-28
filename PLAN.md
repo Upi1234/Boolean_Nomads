@@ -83,7 +83,7 @@ Artem:
 Hugo:
 1. ChecksPanel as in the sketch: dot, label, status word, value line, source line, click popover.
 2. Verdict pill. Edit-criteria panel with threshold inputs and the deal-breaker toggle.
-3. Report page: all 12 sections, `<Figure>` popover, sources table, print CSS.
+3. Report page: header, checklist and all 13 sections, `<Figure>` popover, sources table, print CSS.
 4. Team sections: two textareas in the right panel and in the report, saved with PUT.
 
 **Check:** change the slope (or any) threshold, the row flips colour and the verdict changes. The report shows every section; clicking any number shows its source. Disable the Gemini key: the report still renders.
