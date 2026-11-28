@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useApp } from '../store'
+import { bbox } from '@turf/turf'
+import { ME, useApp } from '../store'
 import { plotById } from '../data/plots'
 import { mapHandle, START_ZOOM } from '../lib/mapHandle'
-import { ChevronDownIcon } from './icons'
+import { CATALONIA_BBOX } from '../lib/regions'
+import { PEOPLE } from './Avatar'
+import { CaretIcon } from './icons'
 import { FLOAT, Menu, useDismiss } from './ui'
+
+type BBox = [number, number, number, number]
+
+/** Current user's avatar colour in the share card. */
+const ME_COLOR = '#7B57C8'
 
 export function TopRightBar() {
   const zoom = useApp((s) => s.mapZoom)
+  const projectPlot = useApp((s) => s.projects[s.activeTabId]?.plot ?? null)
   const [zoomOpen, setZoomOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const zoomRef = useRef<HTMLDivElement>(null)
@@ -19,6 +28,7 @@ export function TopRightBar() {
     return () => clearTimeout(t)
   }, [copied])
 
+  // Copies the project's link (#/project/:id).
   const share = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href)
@@ -32,23 +42,25 @@ export function TopRightBar() {
     fn()
     closeZoom()
   }
-  const bounds = plotById(useApp.getState().selectedPlot)?.bounds
+  // The project's own plot, else the demo plot selected in the left panel.
+  const plotBounds = projectPlot ? (bbox(projectPlot) as BBox) : plotById(useApp.getState().selectedPlot)?.bounds
 
   // Map scale relative to the opening view: 100% at START_ZOOM, halves per zoom level out.
-  const percent = Math.round(2 ** (zoom - START_ZOOM) * 100)
+  // Below 1% (regional views) keep one significant digit rather than showing "0%".
+  const scale = 2 ** (zoom - START_ZOOM) * 100
+  const percent = scale >= 1 ? Math.round(scale) : Number(scale.toPrecision(1))
 
   return (
     <div
-      className={`[font-synthesis:none] fixed z-30 right-3 top-3 h-12 flex items-center pr-2 pl-3 rounded-[13px] gap-3 antialiased text-xs/4 ${FLOAT}`}
+      className={`[font-synthesis:none] fixed z-30 right-3 top-3 h-12 flex items-center gap-3.5 pr-2 pl-2.5 rounded-[13px] antialiased ${FLOAT}`}
     >
-      <div className="flex items-center gap-0.5" aria-label="People on this plot">
-        <div className="flex items-center justify-center rounded-full shrink-0 bg-ui-track size-6 font-semibold text-ui-fg text-[10px]/3">
-          H
-        </div>
-        <div className="flex items-center justify-center rounded-full shrink-0 bg-[#E2F3E9] size-6 font-semibold text-[#2E9E5B] text-[10px]/3">
-          M
-        </div>
-        <ChevronDownIcon size={16} />
+      <div
+        title={ME.name}
+        aria-label={`Signed in as ${ME.name}`}
+        className="flex items-center justify-center size-7 rounded-full shrink-0 font-medium text-white text-[13px]/4"
+        style={{ backgroundColor: ME_COLOR }}
+      >
+        {PEOPLE.a.initial}
       </div>
 
       <div ref={zoomRef} className="relative">
@@ -56,12 +68,12 @@ export function TopRightBar() {
           type="button"
           aria-haspopup="menu"
           aria-expanded={zoomOpen}
-          aria-label="Zoom"
+          aria-label={`Zoom ${percent}%`}
           onClick={() => setZoomOpen((o) => !o)}
-          className="flex items-center px-1 gap-0.5 rounded-[5px] cursor-pointer hover:bg-ui-track"
+          className="flex items-center gap-1 -mx-1 px-1 h-7 rounded-[5px] cursor-pointer hover:bg-ui-track"
         >
-          <span className="font-[450] text-ui-fg text-[11px]/3.5 tabular-nums">{percent}%</span>
-          <ChevronDownIcon />
+          <span className="text-[#6B6B6B] text-[14px]/5 tabular-nums">{percent}%</span>
+          <CaretIcon color="#6B6B6B" />
         </button>
         {zoomOpen && (
           <Menu
@@ -70,10 +82,10 @@ export function TopRightBar() {
             items={[
               { label: 'Zoom in', shortcut: '+', onSelect: run(() => mapHandle.current?.zoomIn()) },
               { label: 'Zoom out', shortcut: '−', onSelect: run(() => mapHandle.current?.zoomOut()) },
-              ...(bounds
-                ? [{ label: 'Zoom to plot', onSelect: run(() => mapHandle.current?.fitBounds(bounds, { padding: 120 })) }]
+              ...(plotBounds
+                ? [{ label: 'Zoom to plot', onSelect: run(() => mapHandle.current?.fitBounds(plotBounds, { padding: 120, maxZoom: 19 })) }]
                 : []),
-              { label: 'Reset north', onSelect: run(() => mapHandle.current?.easeTo({ bearing: 0, duration: 400 })) },
+              { label: 'Zoom to Catalonia', onSelect: run(() => mapHandle.current?.fitBounds(CATALONIA_BBOX, { padding: 40 })) },
             ]}
           />
         )}
@@ -83,7 +95,7 @@ export function TopRightBar() {
         type="button"
         onClick={share}
         aria-live="polite"
-        className="h-8 flex items-center px-3 rounded-[5px] bg-ui-fg font-medium text-white text-[11px]/3.5 cursor-pointer hover:bg-[#333333]"
+        className="h-[34px] flex items-center px-3.5 rounded-lg bg-white font-medium text-ui-fg text-[14px]/5 cursor-pointer hover:bg-[#FAFAFA] [box-shadow:0_0_0_0.5px_rgba(0,0,0,0.10),0_1px_2px_rgba(0,0,0,0.06)]"
       >
         {copied ? 'Copied' : 'Share'}
       </button>

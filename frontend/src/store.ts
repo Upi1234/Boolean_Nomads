@@ -1,25 +1,32 @@
 import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
 import type { KeyboardEvent } from 'react'
+import type { Feature, Polygon } from 'geojson'
 import type { Place, SearchSource } from './lib/geocode'
 import { isInCatalonia } from './lib/regions'
 import { START_CENTER } from './data/plot'
-import { START_ZOOM } from './lib/mapHandle'
-import { ANALYSIS_ORDER, DEFAULT_SELECTED, type CharacteristicId, type IntentId, type LngLat } from './data/analysis'
+import { START_ZOOM, flyToPlace } from './lib/mapHandle'
+import {
+  ANALYSIS_ORDER,
+  DEFAULT_SELECTED,
+  plotPolygon,
+  verdictLevel,
+  type CharacteristicId,
+  type IntentId,
+  type LngLat,
+  type VerdictLevel,
+} from './data/analysis'
 
 /* ---------- Types ---------- */
 
-export type LayerId = 'satellite' | 'labels' | 'terrain' | 'plot' | 'slope' | 'flood' | 'constraints' | 'comments'
-export type Basemap = 'satellite' | 'map'
-/** Map view switch: street basemap, imagery, or imagery + terrain at pitch 60. */
-export type View = 'map' | 'satellite' | '3d'
-export type ToolId = 'select' | 'draw' | 'measure' | 'comment' | 'note' | 'attach' | 'analyse'
-export type RailId = 'plots' | 'report' | 'layers' | 'comments'
+/** Map view switch: street basemap or imagery. The map is always 2D, top-down. */
+export type View = 'map' | 'satellite'
+export type ToolId = 'select' | 'draw' | 'measure' | 'comment' | 'note'
 /** Sub-modes picked from the toolbar's chevron menus. */
 export interface ToolModes {
   select: 'select' | 'hand'
   draw: 'polygon' | 'parcel'
   measure: 'distance' | 'area' | 'elevation'
-  attach: 'photo' | 'document'
 }
 export type PersonId = 'jordi' | 'marta' | 'pere' | 'a'
 export type Decision = 'go' | 'no-go' | null
@@ -98,6 +105,126 @@ const freshAnalysis = (): Analysis => ({
 /** The signed-in user (rendered with the "A" avatar). */
 export const ME = { name: 'You', person: 'a' as PersonId }
 
+/* ---------- Projects and tabs (one tab = one project) ---------- */
+
+/** The Dashboard pseudo-tab. Every other tab id is a project id. */
+export const DASHBOARD = 'dashboard'
+
+export interface MapViewState {
+  center: [number, number]
+  zoom: number
+}
+
+export interface SearchPin {
+  name: string
+  lng: number
+  lat: number
+}
+
+export interface Project {
+  id: string
+  name: string
+  createdAt: number
+  updatedAt: number
+  /** The closed plot polygon, derived from `analysis.vertices`. */
+  plot: Feature<Polygon> | null
+  /** Stage, settings and results of the analysis flow. */
+  analysis: Analysis
+  /** Set once the report has finished; null before analysis. */
+  verdict: VerdictLevel | null
+  pins: { search: SearchPin | null; messages: ThreadMessage[]; commentOpen: boolean; resolved: boolean }
+  mapView: MapViewState
+  /** Last searched place name, shown on the Dashboard card. */
+  location: string | null
+  coverage: Coverage
+  tool: ToolId
+}
+
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+
+const SAMPLE_MESSAGES: ThreadMessage[] = [
+  {
+    id: '1',
+    author: 'Jordi',
+    person: 'jordi',
+    meta: 'Technical · 2h',
+    body: 'Retaining wall needed here, ~25 m long. @Pere can you price it?',
+  },
+  {
+    id: '2',
+    author: 'Pere',
+    person: 'pere',
+    meta: 'Cost · 1h',
+    body: 'Approx. €18,000. Added to option B.',
+    attachment: { name: 'quote.pdf', size: '84 KB' },
+  },
+]
+
+function makeProject(name: string, init: Partial<Project> = {}): Project {
+  const now = Date.now()
+  return {
+    id: newId(),
+    name,
+    createdAt: now,
+    updatedAt: now,
+    plot: null,
+    analysis: freshAnalysis(),
+    verdict: null,
+    pins: { search: null, messages: [], commentOpen: false, resolved: false },
+    mapView: { center: START_CENTER, zoom: START_ZOOM },
+    location: null,
+    coverage: isInCatalonia(...START_CENTER) ? 'full' : 'none',
+    tool: 'select',
+    ...init,
+  }
+}
+
+/** First visit: one project on the demo plot, so the app opens as before. */
+const SEED = makeProject('Plot 08 · Vallvidrera', {
+  pins: { search: null, messages: SAMPLE_MESSAGES, commentOpen: true, resolved: false },
+  location: 'Vallvidrera',
+})
+
+/** The live (flat) state that belongs to the active project; swapped on every tab switch. */
+function workspaceOf(p: Project) {
+  return {
+    analysis: p.analysis,
+    searchResult: p.pins.search,
+    messages: p.pins.messages,
+    commentOpen: p.pins.commentOpen,
+    resolved: p.pins.resolved,
+    coverage: p.coverage,
+    // Projects saved before the Analyse tool was merged into Draw plot.
+    tool: (p.tool as string) === 'analyse' ? 'draw' : p.tool,
+    mapCenter: p.mapView.center,
+    mapZoom: p.mapView.zoom,
+    // A fresh object, so MapView jumps even when two projects share a view.
+    restoreView: { ...p.mapView },
+  }
+}
+
+/** Writes the live workspace back into the active project (no-op on the Dashboard). */
+function saveActive(s: AppState): Partial<AppState> {
+  const p = s.projects[s.activeTabId]
+  if (!p) return {}
+  const a = s.analysis
+  const contentChanged = a !== p.analysis || s.searchResult !== p.pins.search || s.messages !== p.pins.messages
+  const reported = a.queue.length > 0 && a.resolved >= a.queue.length
+  const next: Project = {
+    ...p,
+    updatedAt: contentChanged ? Date.now() : p.updatedAt,
+    plot: a.closed ? plotPolygon(a.vertices) : null,
+    analysis: a,
+    verdict: reported ? verdictLevel(a.queue) : null,
+    pins: { search: s.searchResult, messages: s.messages, commentOpen: s.commentOpen, resolved: s.resolved },
+    mapView: { center: s.mapCenter, zoom: s.mapZoom },
+    location: s.searchResult?.name ?? p.location,
+    coverage: s.coverage,
+    tool: s.tool,
+  }
+  return { projects: { ...s.projects, [p.id]: next } }
+}
+
 /* ---------- Recent searches (localStorage) ---------- */
 
 const RECENTS_KEY = 'smart-valley.recent-searches'
@@ -123,9 +250,16 @@ function saveRecents(list: Place[]) {
 /* ---------- Store ---------- */
 
 interface AppState {
+  projects: Record<string, Project>
+  /** Project ids, in tab order. */
+  openTabIds: string[]
+  /** A project id, or DASHBOARD. */
+  activeTabId: string
+  /** Set on tab switch; MapView jumps here. */
+  restoreView: MapViewState | null
+
   /** Left rail + panel docked open. */
   leftOpen: boolean
-  activeRail: RailId
   tool: ToolId
   toolModes: ToolModes
   view: View
@@ -133,9 +267,6 @@ interface AppState {
   selectedPlot: string
   /** Bumped on every plot click, so MapView re-flies even to the same plot. */
   plotFlyTick: number
-  selectedCheck: string
-  layers: Record<LayerId, boolean>
-  slopeOpacity: number
   commentOpen: boolean
   resolved: boolean
   messages: ThreadMessage[]
@@ -143,8 +274,10 @@ interface AppState {
   signOffs: SignOff[]
   decision: Decision
   coverage: Coverage
-  /** Last place picked in search; MapView flies to it whenever it changes. */
-  searchPlace: Place | null
+  /** Where the search pin sits. Cleared when the user starts drawing a plot. */
+  searchResult: SearchPin | null
+  /** The search card is expanded (the top-left icon otherwise). */
+  searchOpen: boolean
   recentSearches: Place[]
   /** Geocoders whose results have been used, for map attribution. */
   searchSources: SearchSource[]
@@ -154,23 +287,32 @@ interface AppState {
   mapZoom: number
   analysis: Analysis
 
+  /** Focuses a tab (opening the project's tab if needed) and swaps in its map state. */
+  activate: (id: string) => void
+  /** "+" / Ctrl+T: new "Untitled analysis" project at the Start analysis card. */
+  newAnalysis: () => void
+  /** Closes the tab; the project stays in the Dashboard. */
+  closeTab: (id: string) => void
+  cycleTab: (dir: 1 | -1) => void
+  /** 1-based; 9 is always the last tab. */
+  jumpTab: (n: number) => void
+  renameProject: (id: string, name: string) => void
+  duplicateProject: (id: string) => void
+  deleteProject: (id: string) => void
+
   setLeftOpen: (open: boolean) => void
   toggleLeft: () => void
-  /** Switches rail section; clicking the active one again closes the panel. */
-  pickRail: (id: RailId) => void
   setTool: (id: ToolId) => void
   setToolMode: <K extends keyof ToolModes>(tool: K, mode: ToolModes[K]) => void
   setView: (v: View) => void
   selectPlot: (id: string) => void
-  selectCheck: (id: string) => void
-  toggleLayer: (id: LayerId) => void
-  setSlopeOpacity: (v: number) => void
   closeComment: () => void
   toggleResolved: () => void
   sendMessage: (body: string, attachment?: ThreadMessage['attachment']) => void
   toggleSignOff: (label: string) => void
   decide: (d: Exclude<Decision, null>) => void
   goToPlace: (place: Place) => void
+  setSearchOpen: (open: boolean) => void
   clearRecentSearches: () => void
   setMapCenter: (c: [number, number]) => void
   setMapZoom: (z: number) => void
@@ -199,256 +341,339 @@ interface AppState {
   exitAnalysis: () => void
 }
 
+type Persisted = Pick<AppState, 'projects' | 'openTabIds' | 'activeTabId'>
+
 let nextId = 100
 const uid = () => String(nextId++)
 
-export const useApp = create<AppState>()((set, get) => {
-  const closeStartCard = () => set((s) => (s.analysis.stage === 'start' ? { analysis: { ...s.analysis, stage: null } } : {}))
+export const useApp = create<AppState>()(
+  persist(
+    (set, get) => {
+      const closeStartCard = () => set((s) => (s.analysis.stage === 'start' ? { analysis: { ...s.analysis, stage: null } } : {}))
 
-  return {
-    leftOpen: false,
-    activeRail: 'plots',
-    tool: 'select',
-    toolModes: { select: 'select', draw: 'polygon', measure: 'distance', attach: 'photo' },
-    view: 'satellite',
-    selectedPlot: 'plot-08',
-    plotFlyTick: 0,
-    selectedCheck: 'slope',
-    layers: {
-      satellite: true,
-      labels: true,
-      terrain: true,
-      plot: true,
-      slope: true,
-      flood: false,
-      constraints: false,
-      comments: true,
-    },
-    slopeOpacity: 70,
-    commentOpen: true,
-    resolved: false,
-    messages: [
-      {
-        id: '1',
-        author: 'Jordi',
-        person: 'jordi',
-        meta: 'Technical · 2h',
-        body: 'Retaining wall needed here, ~25 m long. @Pere can you price it?',
-      },
-      {
-        id: '2',
-        author: 'Pere',
-        person: 'pere',
-        meta: 'Cost · 1h',
-        body: 'Approx. €18,000. Added to option B.',
-        attachment: { name: 'quote.pdf', size: '84 KB' },
-      },
-    ],
-    activity: [
-      { id: '1', dot: '#2E9E5B', subject: 'Marta', text: ' added 6 site photos' },
-      { id: '2', dot: '#1F2328', subject: 'Option B', text: ' · cut 180 m³ · fill 60 m³' },
-    ],
-    signOffs: [
-      { label: 'Technical', done: true },
-      { label: 'Site', done: true },
-      { label: 'Cost', done: false },
-    ],
-    decision: null,
-    coverage: isInCatalonia(...START_CENTER) ? 'full' : 'none',
-    searchPlace: null,
-    recentSearches: loadRecents(),
-    searchSources: ['cartociudad'],
-    mapCenter: START_CENTER,
-    mapZoom: START_ZOOM,
-    analysis: freshAnalysis(),
+      return {
+        projects: { [SEED.id]: SEED },
+        openTabIds: [SEED.id],
+        activeTabId: SEED.id,
+        ...workspaceOf(SEED),
+        restoreView: null,
 
-    setLeftOpen: (leftOpen) => set({ leftOpen }),
-    toggleLeft: () => set((s) => ({ leftOpen: !s.leftOpen })),
-    pickRail: (id) => set((s) => (s.leftOpen && s.activeRail === id ? { leftOpen: false } : { activeRail: id, leftOpen: true })),
+        /* ---------- Tabs ---------- */
 
-    setTool: (tool) => {
-      // Picking a tool other than Draw plot / Analyse dismisses the start card.
-      if (tool !== 'analyse' && tool !== 'draw') closeStartCard()
-      set({ tool })
-      if (tool === 'draw') {
-        // The Draw plot button opens the start card (keeps an in-progress drawing).
-        const a = get().analysis
-        if (a.stage !== 'drawing' && a.stage !== 'start') set({ leftOpen: false, analysis: { ...freshAnalysis(), starred: a.starred, stage: 'start' } })
-      }
-      if (tool === 'analyse') {
-        // Re-open the flow on the existing plot, or start by drawing one.
-        const a = get().analysis
-        if (a.stage === null) {
-          if (a.closed && a.vertices.length >= 3) set({ leftOpen: false, analysis: { ...a, stage: 'configure', configStep: 'what' } })
-          else set({ analysis: { ...freshAnalysis(), starred: a.starred, stage: 'start' } })
-        }
-      }
-    },
-    setToolMode: (tool, mode) => {
-      closeStartCard()
-      set((s) => ({ tool, toolModes: { ...s.toolModes, [tool]: mode } }))
-      if (tool === 'draw' && mode === 'polygon') get().startDrawing()
-    },
+        activate: (id) => {
+          const s = get()
+          if (id === s.activeTabId || (id !== DASHBOARD && !s.projects[id])) return
+          set(saveActive(s))
+          const p = get().projects[id]
+          if (!p) return set({ activeTabId: DASHBOARD, searchOpen: false })
+          set((s2) => ({
+            activeTabId: id,
+            openTabIds: s2.openTabIds.includes(id) ? s2.openTabIds : [...s2.openTabIds, id],
+            searchOpen: false,
+            ...workspaceOf(p),
+          }))
+        },
 
-    setView: (view) => set({ view }),
+        newAnalysis: () => {
+          const s = get()
+          set(saveActive(s))
+          // Starts where the map currently is, at the Start analysis card.
+          const p = makeProject('Untitled analysis', {
+            analysis: { ...freshAnalysis(), stage: 'start' },
+            mapView: { center: s.mapCenter, zoom: s.mapZoom },
+            coverage: isInCatalonia(...s.mapCenter) ? 'full' : 'none',
+            tool: 'draw',
+          })
+          set((s2) => ({
+            projects: { ...s2.projects, [p.id]: p },
+            openTabIds: [...s2.openTabIds, p.id],
+            activeTabId: p.id,
+            leftOpen: false,
+            searchOpen: false,
+            ...workspaceOf(p),
+          }))
+        },
 
-    selectPlot: (id) => set((s) => ({ selectedPlot: id, plotFlyTick: s.plotFlyTick + 1 })),
+        closeTab: (id) => {
+          const s = get()
+          const i = s.openTabIds.indexOf(id)
+          if (i < 0) return
+          const openTabIds = s.openTabIds.filter((x) => x !== id)
+          if (s.activeTabId !== id) return set({ openTabIds })
+          set({ ...saveActive(s), openTabIds })
+          get().activate(openTabIds[i] ?? openTabIds[i - 1] ?? DASHBOARD)
+        },
 
-    selectCheck: (id) => set({ selectedCheck: id }),
+        cycleTab: (dir) => {
+          const { openTabIds: ids, activeTabId } = get()
+          if (!ids.length) return
+          const i = ids.indexOf(activeTabId)
+          const next = i < 0 ? (dir === 1 ? 0 : ids.length - 1) : (i + dir + ids.length) % ids.length
+          get().activate(ids[next])
+        },
 
-    toggleLayer: (id) => set((s) => ({ layers: { ...s.layers, [id]: !s.layers[id] } })),
+        jumpTab: (n) => {
+          const ids = get().openTabIds
+          const id = n >= 9 ? ids[ids.length - 1] : ids[n - 1]
+          if (id) get().activate(id)
+        },
 
-    setSlopeOpacity: (v) => set({ slopeOpacity: Math.round(Math.min(100, Math.max(0, v))) }),
+        renameProject: (id, name) => {
+          const trimmed = name.trim()
+          if (!trimmed) return
+          set((s) => (s.projects[id] ? { projects: { ...s.projects, [id]: { ...s.projects[id], name: trimmed, updatedAt: Date.now() } } } : {}))
+        },
 
-    closeComment: () => set({ commentOpen: false }),
+        duplicateProject: (id) => {
+          set(saveActive(get()))
+          const src = get().projects[id]
+          if (!src) return
+          const now = Date.now()
+          const copy: Project = { ...src, id: newId(), name: `${src.name} copy`, createdAt: now, updatedAt: now }
+          set((s) => ({ projects: { ...s.projects, [copy.id]: copy } }))
+        },
 
-    toggleResolved: () =>
-      set((s) => ({
-        resolved: !s.resolved,
+        deleteProject: (id) => {
+          if (!get().projects[id]) return
+          get().closeTab(id)
+          set((s) => {
+            const projects = { ...s.projects }
+            delete projects[id]
+            return { projects }
+          })
+        },
+
+        /* ---------- Workspace ---------- */
+
+        leftOpen: false,
+        toolModes: { select: 'select', draw: 'polygon', measure: 'distance' },
+        view: 'satellite',
+        selectedPlot: 'plot-08',
+        plotFlyTick: 0,
         activity: [
-          { id: uid(), dot: '#2E9E5B', subject: ME.name, text: s.resolved ? ' reopened comment #3' : ' resolved comment #3' },
-          ...s.activity,
+          { id: '1', dot: '#2E9E5B', subject: 'Marta', text: ' added 6 site photos' },
+          { id: '2', dot: '#1F2328', subject: 'Option B', text: ' · cut 180 m³ · fill 60 m³' },
         ],
-      })),
-
-    sendMessage: (body, attachment) => {
-      const text = body.trim()
-      if (!text && !attachment) return
-      set((s) => ({
-        messages: [...s.messages, { id: uid(), author: ME.name, person: ME.person, meta: 'now', body: text, attachment }],
-      }))
-    },
-
-    toggleSignOff: (label) =>
-      set((s) => {
-        const signOffs = s.signOffs.map((o) => (o.label === label ? { ...o, done: !o.done } : o))
-        // Withdrawing a sign-off invalidates an earlier decision.
-        return { signOffs, decision: signOffs.every((o) => o.done) ? s.decision : null }
-      }),
-
-    decide: (d) => {
-      if (!get().signOffs.every((o) => o.done)) return
-      set((s) => ({
-        decision: d,
-        activity: [
-          { id: uid(), dot: d === 'go' ? '#2E9E5B' : '#D64545', subject: ME.name, text: d === 'go' ? ' decided Go' : ' decided No-go' },
-          ...s.activity,
+        signOffs: [
+          { label: 'Technical', done: true },
+          { label: 'Site', done: true },
+          { label: 'Cost', done: false },
         ],
-      }))
+        decision: null,
+        searchOpen: false,
+        recentSearches: loadRecents(),
+        searchSources: ['cartociudad'],
+
+        setLeftOpen: (leftOpen) => set({ leftOpen }),
+        toggleLeft: () => set((s) => ({ leftOpen: !s.leftOpen })),
+
+        setTool: (tool) => {
+          const a = get().analysis
+          if (tool !== 'draw') {
+            // Picking another tool dismisses the start card.
+            closeStartCard()
+            return set({ tool })
+          }
+          // Draw plot runs the whole analysis flow. While a step is open it just stays
+          // on that step (no restart); the ✕ / Escape ends the flow.
+          if (a.stage !== null) return set({ tool })
+          // A plot already drawn: re-open its configure step. Otherwise the start card.
+          if (a.closed && a.vertices.length >= 3) return set({ tool, leftOpen: false, analysis: { ...a, stage: 'configure', configStep: 'what' } })
+          set({ tool, leftOpen: false, analysis: { ...freshAnalysis(), starred: a.starred, stage: 'start' } })
+        },
+        setToolMode: (tool, mode) => {
+          closeStartCard()
+          set((s) => ({ tool, toolModes: { ...s.toolModes, [tool]: mode } }))
+          if (tool === 'draw' && mode === 'polygon') get().startDrawing()
+        },
+
+        setView: (view) => set({ view }),
+
+        selectPlot: (id) => set((s) => ({ selectedPlot: id, plotFlyTick: s.plotFlyTick + 1 })),
+
+        closeComment: () => set({ commentOpen: false }),
+
+        toggleResolved: () =>
+          set((s) => ({
+            resolved: !s.resolved,
+            activity: [
+              { id: uid(), dot: '#2E9E5B', subject: ME.name, text: s.resolved ? ' reopened comment #3' : ' resolved comment #3' },
+              ...s.activity,
+            ],
+          })),
+
+        sendMessage: (body, attachment) => {
+          const text = body.trim()
+          if (!text && !attachment) return
+          set((s) => ({
+            messages: [...s.messages, { id: uid(), author: ME.name, person: ME.person, meta: 'now', body: text, attachment }],
+          }))
+        },
+
+        toggleSignOff: (label) =>
+          set((s) => {
+            const signOffs = s.signOffs.map((o) => (o.label === label ? { ...o, done: !o.done } : o))
+            // Withdrawing a sign-off invalidates an earlier decision.
+            return { signOffs, decision: signOffs.every((o) => o.done) ? s.decision : null }
+          }),
+
+        decide: (d) => {
+          if (!get().signOffs.every((o) => o.done)) return
+          set((s) => ({
+            decision: d,
+            activity: [
+              { id: uid(), dot: d === 'go' ? '#2E9E5B' : '#D64545', subject: ME.name, text: d === 'go' ? ' decided Go' : ' decided No-go' },
+              ...s.activity,
+            ],
+          }))
+        },
+
+        // Moves the camera once, right here; nothing re-centres the map afterwards.
+        goToPlace: (place) => {
+          flyToPlace(place)
+          set((s) => {
+            const recentSearches = [place, ...s.recentSearches.filter((p) => p.key !== place.key)].slice(0, MAX_RECENTS)
+            saveRecents(recentSearches)
+            return {
+              searchResult: { name: place.title, lng: place.lng, lat: place.lat },
+              coverage: isInCatalonia(place.lng, place.lat) ? 'full' : 'none',
+              recentSearches,
+              searchSources: s.searchSources.includes(place.source) ? s.searchSources : [...s.searchSources, place.source],
+            }
+          })
+        },
+
+        setSearchOpen: (searchOpen) => set({ searchOpen }),
+
+        setMapCenter: (mapCenter) => set({ mapCenter }),
+        setMapZoom: (mapZoom) => set({ mapZoom }),
+
+        /* ---------- Analysis flow ---------- */
+
+        closeStart: () => set((s) => ({ tool: 'select', analysis: { ...s.analysis, stage: null } })),
+
+        chooseStart: (mode) => {
+          set((s) => ({ toolModes: { ...s.toolModes, draw: mode === 'draw' ? 'polygon' : 'parcel' } }))
+          get().startDrawing()
+        },
+
+        startDrawing: () =>
+          set((s) =>
+            s.analysis.stage === 'drawing'
+              ? { tool: 'draw', searchResult: null }
+              : { tool: 'draw', leftOpen: false, searchResult: null, analysis: { ...freshAnalysis(), starred: s.analysis.starred, stage: 'drawing' } },
+          ),
+
+        addVertex: (p) =>
+          set((s) => (s.analysis.closed ? {} : { analysis: { ...s.analysis, vertices: [...s.analysis.vertices, p] } })),
+
+        // Backspace: removes the last corner and re-opens a closed ring.
+        undoVertex: () =>
+          set((s) => ({
+            analysis: s.analysis.closed
+              ? { ...s.analysis, closed: false }
+              : { ...s.analysis, vertices: s.analysis.vertices.slice(0, -1) },
+          })),
+
+        closePlot: () => set((s) => (s.analysis.vertices.length >= 3 ? { analysis: { ...s.analysis, closed: true } } : {})),
+
+        finishPlot: () =>
+          set((s) =>
+            s.analysis.vertices.length >= 3
+              ? { tool: 'draw', analysis: { ...s.analysis, closed: true, stage: 'configure', configStep: 'what' } }
+              : {},
+          ),
+
+        setConfigStep: (configStep) => set((s) => ({ analysis: { ...s.analysis, configStep } })),
+
+        toggleCharacteristic: (id) =>
+          set((s) => {
+            const sel = s.analysis.selected
+            return { analysis: { ...s.analysis, selected: sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id] } }
+          }),
+
+        resetCharacteristics: () => set((s) => ({ analysis: { ...s.analysis, selected: [...DEFAULT_SELECTED], intent: 'house' } })),
+
+        setIntent: (intent) => set((s) => ({ analysis: { ...s.analysis, intent } })),
+
+        generateReport: () =>
+          set((s) => {
+            const queue = ANALYSIS_ORDER.filter((id) => s.analysis.selected.includes(id))
+            if (!queue.length) return {}
+            return {
+              leftOpen: false,
+              analysis: { ...s.analysis, stage: 'generating', queue, resolved: 0, startedAt: Date.now(), selectedResultId: null, layerVisible: false },
+            }
+          }),
+
+        resolveNext: () =>
+          set((s) => ({ analysis: { ...s.analysis, resolved: Math.min(s.analysis.queue.length, s.analysis.resolved + 1) } })),
+
+        showResults: () => set((s) => ({ analysis: { ...s.analysis, stage: 'results' } })),
+
+        backToConfigure: () =>
+          set((s) => ({ analysis: { ...s.analysis, stage: 'configure', configStep: 'what', selectedResultId: null, layerVisible: false } })),
+
+        // Selecting a result shows its map layer and opens the detail panel.
+        selectResult: (id) => set((s) => ({ analysis: { ...s.analysis, selectedResultId: id, layerVisible: id !== null } })),
+
+        toggleResultLayer: () => set((s) => ({ analysis: { ...s.analysis, layerVisible: !s.analysis.layerVisible } })),
+
+        toggleStar: (id) =>
+          set((s) => {
+            const st = s.analysis.starred
+            return { analysis: { ...s.analysis, starred: st.includes(id) ? st.filter((x) => x !== id) : [...st, id] } }
+          }),
+
+        // Keeps the plot, so Draw plot re-opens the configure step.
+        exitAnalysis: () =>
+          set((s) => ({
+            tool: 'select',
+            analysis: { ...s.analysis, stage: null, selectedResultId: null, layerVisible: false, closed: s.analysis.vertices.length >= 3 },
+          })),
+
+        clearRecentSearches: () => {
+          saveRecents([])
+          set({ recentSearches: [] })
+        },
+      }
     },
-
-    goToPlace: (place) =>
-      set((s) => {
-        // A fresh object each time, so picking the same place again still re-flies.
-        const recentSearches = [place, ...s.recentSearches.filter((p) => p.key !== place.key)].slice(0, MAX_RECENTS)
-        saveRecents(recentSearches)
-        return {
-          searchPlace: { ...place },
-          coverage: isInCatalonia(place.lng, place.lat) ? 'full' : 'none',
-          recentSearches,
-          searchSources: s.searchSources.includes(place.source) ? s.searchSources : [...s.searchSources, place.source],
-        }
-      }),
-
-    setMapCenter: (mapCenter) => set({ mapCenter }),
-    setMapZoom: (mapZoom) => set({ mapZoom }),
-
-    /* ---------- Analysis flow ---------- */
-
-    closeStart: () => set((s) => ({ tool: 'select', analysis: { ...s.analysis, stage: null } })),
-
-    chooseStart: (mode) => {
-      set((s) => ({ toolModes: { ...s.toolModes, draw: mode === 'draw' ? 'polygon' : 'parcel' } }))
-      get().startDrawing()
+    {
+      name: 'smart-valley.projects',
+      version: 1,
+      partialize: (s): Persisted => ({ projects: s.projects, openTabIds: s.openTabIds, activeTabId: s.activeTabId }),
+      // Restores the tabs and loads the active project's map state into the live fields.
+      merge: (persisted, current) => {
+        const p = persisted as Partial<Persisted> | undefined
+        const projects = p?.projects
+        if (!projects || !Object.keys(projects).length) return current
+        const active = p.activeTabId && projects[p.activeTabId] ? p.activeTabId : DASHBOARD
+        const openTabIds = (p.openTabIds ?? []).filter((id) => projects[id])
+        if (active !== DASHBOARD && !openTabIds.includes(active)) openTabIds.push(active)
+        return { ...current, projects, openTabIds, activeTabId: active, ...(active !== DASHBOARD ? workspaceOf(projects[active]) : {}) }
+      },
     },
+  ),
+)
 
-    startDrawing: () =>
-      set((s) =>
-        s.analysis.stage === 'drawing'
-          ? { tool: 'draw' }
-          : { tool: 'draw', leftOpen: false, analysis: { ...freshAnalysis(), starred: s.analysis.starred, stage: 'drawing' } },
-      ),
-
-    addVertex: (p) =>
-      set((s) => (s.analysis.closed ? {} : { analysis: { ...s.analysis, vertices: [...s.analysis.vertices, p] } })),
-
-    // Backspace: removes the last corner and re-opens a closed ring.
-    undoVertex: () =>
-      set((s) => ({
-        analysis: s.analysis.closed
-          ? { ...s.analysis, closed: false }
-          : { ...s.analysis, vertices: s.analysis.vertices.slice(0, -1) },
-      })),
-
-    closePlot: () => set((s) => (s.analysis.vertices.length >= 3 ? { analysis: { ...s.analysis, closed: true } } : {})),
-
-    finishPlot: () =>
-      set((s) =>
-        s.analysis.vertices.length >= 3
-          ? { tool: 'analyse', analysis: { ...s.analysis, closed: true, stage: 'configure', configStep: 'what' } }
-          : {},
-      ),
-
-    setConfigStep: (configStep) => set((s) => ({ analysis: { ...s.analysis, configStep } })),
-
-    toggleCharacteristic: (id) =>
-      set((s) => {
-        const sel = s.analysis.selected
-        return { analysis: { ...s.analysis, selected: sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id] } }
-      }),
-
-    resetCharacteristics: () => set((s) => ({ analysis: { ...s.analysis, selected: [...DEFAULT_SELECTED], intent: 'house' } })),
-
-    setIntent: (intent) => set((s) => ({ analysis: { ...s.analysis, intent } })),
-
-    generateReport: () =>
-      set((s) => {
-        const queue = ANALYSIS_ORDER.filter((id) => s.analysis.selected.includes(id))
-        if (!queue.length) return {}
-        return {
-          leftOpen: false,
-          analysis: { ...s.analysis, stage: 'generating', queue, resolved: 0, startedAt: Date.now(), selectedResultId: null, layerVisible: false },
-        }
-      }),
-
-    resolveNext: () =>
-      set((s) => ({ analysis: { ...s.analysis, resolved: Math.min(s.analysis.queue.length, s.analysis.resolved + 1) } })),
-
-    showResults: () => set((s) => ({ analysis: { ...s.analysis, stage: 'results' } })),
-
-    backToConfigure: () =>
-      set((s) => ({ analysis: { ...s.analysis, stage: 'configure', configStep: 'what', selectedResultId: null, layerVisible: false } })),
-
-    // Selecting a result shows its map layer and opens the detail panel.
-    selectResult: (id) => set((s) => ({ analysis: { ...s.analysis, selectedResultId: id, layerVisible: id !== null } })),
-
-    toggleResultLayer: () => set((s) => ({ analysis: { ...s.analysis, layerVisible: !s.analysis.layerVisible } })),
-
-    toggleStar: (id) =>
-      set((s) => {
-        const st = s.analysis.starred
-        return { analysis: { ...s.analysis, starred: st.includes(id) ? st.filter((x) => x !== id) : [...st, id] } }
-      }),
-
-    // Keeps the plot, so the Analyse tool re-opens the configure step.
-    exitAnalysis: () =>
-      set((s) => ({
-        tool: 'select',
-        analysis: { ...s.analysis, stage: null, selectedResultId: null, layerVisible: false, closed: s.analysis.vertices.length >= 3 },
-      })),
-
-    clearRecentSearches: () => {
-      saveRecents([])
-      set({ recentSearches: [] })
-    },
+/** Keeps the active project in sync with the live map state (and so with localStorage). */
+useApp.subscribe((s, prev) => {
+  if (s.activeTabId !== prev.activeTabId || !s.projects[s.activeTabId]) return
+  if (
+    s.analysis !== prev.analysis ||
+    s.searchResult !== prev.searchResult ||
+    s.messages !== prev.messages ||
+    s.commentOpen !== prev.commentOpen ||
+    s.resolved !== prev.resolved ||
+    s.coverage !== prev.coverage ||
+    s.tool !== prev.tool ||
+    s.mapCenter !== prev.mapCenter
+  ) {
+    useApp.setState(saveActive(s))
   }
 })
 
 /* ---------- Helpers ---------- */
-
-/** Basemap and 2D/3D implied by the view switch. */
-export const basemapOf = (v: View): Basemap => (v === 'map' ? 'map' : 'satellite')
-export const is3d = (v: View) => v === '3d'
 
 /** True while focus is in a text field, so single-key shortcuts don't fire. */
 export const isTyping = (t: EventTarget | null) =>

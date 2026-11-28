@@ -54,13 +54,6 @@ export const TickIcon = ({ size = 14, color = '#1A1A1A', strokeWidth = 2 }: P) =
   </Svg>
 )
 
-export const ScanIcon = ({ size = 18 }: P) => (
-  <Svg size={size}>
-    <path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3" fill="none" stroke="#1A1A1A" strokeWidth="1.6" strokeLinecap="round" />
-    <path d="M12 7.5l1.2 3.3 3.3 1.2-3.3 1.2L12 16.5l-1.2-3.3L7.5 12l3.3-1.2z" fill="none" stroke="#1A1A1A" strokeWidth="1.5" strokeLinejoin="round" />
-  </Svg>
-)
-
 export const HelpCircleIcon = ({ size = 16 }: P) => (
   <Svg size={size}>
     <circle cx="12" cy="12" r="8.5" fill="none" stroke="#3D3D3D" strokeWidth="1.6" />
@@ -71,12 +64,6 @@ export const HelpCircleIcon = ({ size = 16 }: P) => (
 export const RefreshIcon = ({ size = 16 }: P) => (
   <Svg size={size}>
     <path d="M20 12a8 8 0 11-2.3-5.7M20 4v4h-4" fill="none" stroke="#3D3D3D" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-  </Svg>
-)
-
-export const SparkleIcon = ({ size = 14 }: P) => (
-  <Svg size={size}>
-    <path d="M12 4l1.8 5 5 1.8-5 1.8L12 17.6l-1.8-5-5-1.8 5-1.8z" fill="none" stroke="#FFFFFF" strokeWidth="1.6" strokeLinejoin="round" />
   </Svg>
 )
 

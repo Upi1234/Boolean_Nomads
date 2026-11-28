@@ -191,6 +191,23 @@ export function verdict(ids: CharacteristicId[]) {
   return { title: 'Buildable', summary, tint: '#DDF2E5', dot: '#2E9E5B' }
 }
 
+/** Worst status among the results: drives the tab dot and the Dashboard chip. */
+export type VerdictLevel = 'good' | 'look' | 'flag'
+
+export function verdictLevel(ids: CharacteristicId[]): VerdictLevel {
+  if (ids.some((id) => RESULTS[id].status === 'flag')) return 'flag'
+  if (ids.some((id) => RESULTS[id].status === 'look')) return 'look'
+  return 'good'
+}
+
+/** Tab dot + Dashboard chip. Wording follows the fixed verdicts in CLAUDE.md (never "buildable"). */
+export const VERDICT_CHIP: Record<VerdictLevel | 'none', { label: string; dot: string; tint: string }> = {
+  good: { label: 'Meets all criteria', dot: '#2E9E5B', tint: '#DDF2E5' },
+  look: { label: 'Points to look at', dot: '#E3A008', tint: '#FDF1CF' },
+  flag: { label: 'Deal-breaker failed', dot: '#D64545', tint: '#FBE3E3' },
+  none: { label: 'Not analysed yet', dot: '#BDBDBD', tint: '#E7E7E7' },
+}
+
 /* ---------- Plot geometry ---------- */
 
 export type LngLat = [number, number]

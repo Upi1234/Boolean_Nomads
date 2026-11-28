@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useApp } from '../../store'
 import { FLOAT } from '../ui'
+import { DrawPlotIcon } from '../icons'
 import { StartIllustration } from './StartIllustration'
 
 /* ---------- Timings (ms) ---------- */
@@ -12,11 +13,10 @@ const CARD_OUT_MS = 180
 
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/** Closes the card and returns focus to the toolbar button that opened it (Draw plot or Analyse). */
+/** Closes the card and returns focus to the Draw plot toolbar button that opened it. */
 const closeAndRefocus = () => {
-  const { tool, closeStart } = useApp.getState()
-  closeStart()
-  document.querySelector<HTMLElement>(`[data-tool="${tool}"]`)?.focus()
+  useApp.getState().closeStart()
+  document.querySelector<HTMLElement>('[data-tool="draw"]')?.focus()
 }
 
 /**
@@ -77,10 +77,7 @@ function Card({ closing }: { closing: boolean }) {
       className={`[font-synthesis:none] fixed z-40 right-3 top-18 w-90 flex flex-col rounded-[13px] overflow-clip antialiased text-xs/4 ${FLOAT}`}
     >
       <div className="flex items-center justify-between pt-3.5 pr-3.5 pb-2.5 pl-4">
-        <svg width="20" height="20" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" className="inline-block shrink-0" aria-hidden>
-          <path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3" fill="none" stroke="#1A1A1A" strokeWidth="1.6" strokeLinecap="round" />
-          <path d="M12 7.5l1.2 3.3 3.3 1.2-3.3 1.2L12 16.5l-1.2-3.3L7.5 12l3.3-1.2z" fill="none" stroke="#1A1A1A" strokeWidth="1.5" strokeLinejoin="round" />
-        </svg>
+        <DrawPlotIcon size={20} strokeWidth={1.5} color="#1A1A1A" />
         <button type="button" aria-label="Close" onClick={closeAndRefocus} className="-m-1 p-1 rounded-[5px] cursor-pointer hover:bg-ui-track">
           <svg width="16" height="16" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" className="block" aria-hidden>
             <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="#3D3D3D" strokeWidth="1.8" strokeLinecap="round" />

@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { CONFIG_STEPS, useApp, type ConfigStep } from '../../store'
 import { CHARACTERISTICS, INTENTS, charById, estimateSeconds, formatArea, formatLength, plotStats, type Characteristic } from '../../data/analysis'
 import { ACTIVE_TILE, FLOAT, Tooltip } from '../ui'
-import { CharIcon, CloseIcon, HelpCircleIcon, RefreshIcon, ScanIcon, SparkleIcon, TickIcon } from './icons'
+import { CharIcon, CloseIcon, HelpCircleIcon, RefreshIcon, TickIcon } from './icons'
+import { DrawPlotIcon } from '../icons'
 
 /** Selected card: 1px ink ring. Unselected: 1px #E2E2E2 ring on #FAFAFA. */
 const RING_ON = '[box-shadow:#1A1A1A_0px_0px_0px_1px] bg-white'
@@ -33,7 +34,7 @@ export function ConfigurePanel() {
       {/* Header */}
       <div className="flex items-center justify-between h-13 shrink-0 pr-3.5 pl-4 border-b border-b-ui-border">
         <div className="flex items-center gap-2.5">
-          <ScanIcon />
+          <DrawPlotIcon size={18} strokeWidth={1.5} color="#1A1A1A" />
           <h2 className="font-semibold text-black text-sm/4.5">Plot analysis</h2>
         </div>
         <div className="flex items-center gap-4">
@@ -104,7 +105,6 @@ export function ConfigurePanel() {
             onClick={generateReport}
             className="h-9 flex items-center px-4.5 rounded-lg gap-1.5 bg-ui-fg font-medium text-white text-[13px]/4 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <SparkleIcon />
             Generate report
           </button>
         </div>

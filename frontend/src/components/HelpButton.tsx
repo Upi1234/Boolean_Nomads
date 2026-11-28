@@ -8,8 +8,6 @@ const SHORTCUTS: [string, string][] = [
   ['Measure', 'M'],
   ['Comment', 'C'],
   ['Note', 'N'],
-  ['Attach', 'A'],
-  ['Toggle 3D', '3'],
   ['Toggle panel', `${MOD} \\`],
 ]
 

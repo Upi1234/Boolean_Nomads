@@ -53,7 +53,10 @@ export function useDismiss(ref: RefObject<HTMLElement | null>, open: boolean, on
       if (ref.current && !ref.current.contains(e.target as Node)) onClose()
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key !== 'Escape') return
+      // Handled: window-level Escape listeners (e.g. the analysis flow) leave it alone.
+      e.preventDefault()
+      onClose()
     }
     document.addEventListener('pointerdown', onDown)
     document.addEventListener('keydown', onKey)

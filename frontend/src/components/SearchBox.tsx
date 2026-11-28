@@ -1,8 +1,7 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { useApp } from '../store'
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { isTyping, useApp } from '../store'
 import {
   CadastralUnavailableError,
-  SOURCE_ATTRIBUTION,
   isAbort,
   resolve,
   searchOnEnter,
@@ -10,74 +9,150 @@ import {
   type Place,
   type Suggestion,
 } from '../lib/geocode'
+import { SearchIcon } from './icons'
+import { ACTIVE_TILE, FLOAT, Tooltip } from './ui'
 
 const DEBOUNCE_MS = 300
 const MIN_CHARS = 3
+const MAX_ROWS = 6
+/** The collapsed button, so the card can grow out of it and outside clicks on it are ignored. */
+const BUTTON_ID = 'sv-search-button'
 
 type Status = 'idle' | 'loading' | 'done' | 'error' | 'cadastral' | 'locate-failed'
 
 const MESSAGES: Partial<Record<Status, string>> = {
-  loading: 'Searching…',
-  error: 'Search is unavailable right now. Try again in a moment.',
+  error: 'Can’t reach the search service. Check your connection and try again.',
   cadastral: 'Cadastral search coming soon',
   'locate-failed': 'Couldn’t locate that result. Try another one.',
 }
 
 const isPlace = (item: Suggestion | Place): item is Place => 'lng' in item
 
-function SearchIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#6B7280" strokeWidth="1.6" strokeLinecap="round" className="shrink-0">
-      <circle cx="6" cy="6" r="4.25" />
-      <path d="M9.2 9.2L12.5 12.5" />
-    </svg>
-  )
-}
+/* ---------- Icons ---------- */
 
 function ClockIcon() {
   return (
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#8A9099" strokeWidth="1.4" strokeLinecap="round" className="shrink-0 mt-0.5">
-      <circle cx="7" cy="7" r="5.25" />
-      <path d="M7 4.2V7l1.9 1.3" />
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ui-icon)" strokeWidth="1.5" strokeLinecap="round" className="shrink-0">
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 8v4l2.5 1.6" />
     </svg>
   )
 }
 
-function PinIcon() {
+function PlaceIcon() {
   return (
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#8A9099" strokeWidth="1.4" className="shrink-0 mt-0.5">
-      <path d="M7 12.5s4-3.6 4-6.9a4 4 0 10-8 0c0 3.3 4 6.9 4 6.9z" />
-      <circle cx="7" cy="5.6" r="1.3" />
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ui-icon)" strokeWidth="1.5" className="shrink-0">
+      <path d="M12 20.5s6-5.4 6-10.3a6 6 0 10-12 0c0 4.9 6 10.3 6 10.3z" strokeLinejoin="round" />
+      <circle cx="12" cy="10.2" r="2" />
     </svg>
   )
 }
 
-export function SearchBox({ className = '' }: { className?: string }) {
+function Spinner() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" className="shrink-0 animate-spin motion-reduce:animate-none">
+      <circle cx="12" cy="12" r="9" stroke="var(--ui-track)" strokeWidth="3" />
+      <path d="M21 12a9 9 0 00-9-9" stroke="var(--ui-fg-muted)" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/* ---------- Collapsed: icon button in the top-left project section ---------- */
+
+export function SearchButton() {
+  const open = useApp((s) => s.searchOpen)
+  const setOpen = useApp((s) => s.setSearchOpen)
+  return (
+    <div className="relative group">
+      <button
+        id={BUTTON_ID}
+        type="button"
+        aria-label="Search"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={`flex items-center justify-center rounded-lg shrink-0 size-8 cursor-pointer ${open ? ACTIVE_TILE : 'hover:bg-ui-track'}`}
+      >
+        <SearchIcon size={18} color={open ? 'var(--ui-fg)' : undefined} />
+      </button>
+      <Tooltip label="Search" shortcut="/" side="bottom" hidden={open} />
+    </div>
+  )
+}
+
+/* ---------- Expanded: floating search card ---------- */
+
+/**
+ * Always mounted: owns the "/" and Ctrl/⌘+K shortcuts, and renders the card while open.
+ * The card opens under the top-left project section, left-aligned with it.
+ */
+export function SearchPanel() {
+  const open = useApp((s) => s.searchOpen)
+  const setOpen = useApp((s) => s.setSearchOpen)
+
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const modK = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k'
+      const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey
+      if (!modK && !slash) return
+      // Typing "/" in the search field itself, or any other field, is just text.
+      if (isTyping(e.target)) return
+      e.preventDefault()
+      setOpen(true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [setOpen])
+
+  const close = useCallback(() => setOpen(false), [setOpen])
+  return open ? <SearchCard onClose={close} /> : null
+}
+
+/** Left edge of the top-left project section (left-3), which the card lines up with. */
+const CARD_LEFT = 12
+
+function SearchCard({ onClose }: { onClose: () => void }) {
+  const left = CARD_LEFT
   const goToPlace = useApp((s) => s.goToPlace)
   const recents = useApp((s) => s.recentSearches)
   const clearRecents = useApp((s) => s.clearRecentSearches)
 
-  /** Text in the field. */
   const [query, setQuery] = useState('')
-  /** Text to search for: changes only when the user types, not when a pick fills the field. */
-  const [term, setTerm] = useState('')
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [status, setStatus] = useState<Status>('idle')
-  const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
 
+  const cardRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const pickCtrl = useRef<AbortController | null>(null)
   /** Enter pressed while suggestions were still loading: pick the first one when they arrive. */
   const enterPending = useRef(false)
   const listId = useId()
 
-  const showRecents = term.trim().length < MIN_CHARS
-  const items: (Suggestion | Place)[] = showRecents ? recents : status === 'done' ? suggestions : []
+  // Grow out of the collapsed icon (its x position is the animation's start).
+  const [fromX] = useState(() => document.getElementById(BUTTON_ID)?.getBoundingClientRect().left ?? left)
+
+  const showRecents = query.trim().length < MIN_CHARS
+  const items: (Suggestion | Place)[] = (showRecents ? recents : status === 'done' ? suggestions : []).slice(0, MAX_ROWS)
+
+  useEffect(() => {
+    inputRef.current?.focus()
+    return () => pickCtrl.current?.abort()
+  }, [])
+
+  // Outside click collapses (the icon button toggles on its own).
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Element
+      if (cardRef.current?.contains(t) || t.closest?.(`#${BUTTON_ID}`)) return
+      onClose()
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+  }, [onClose])
 
   // Suggestions while typing: 300 ms debounce, 3+ characters, stale requests aborted.
   useEffect(() => {
-    const q = term.trim()
+    const q = query.trim()
     enterPending.current = false
     if (q.length < MIN_CHARS) {
       setSuggestions([])
@@ -108,28 +183,23 @@ export function SearchBox({ className = '' }: { className?: string }) {
       clearTimeout(t)
       ctrl.abort()
     }
-    // Only `term` should restart the search; pick / fallbackSearch use refs and stable store actions.
-  }, [term])
-
-  useEffect(() => () => pickCtrl.current?.abort(), [])
+    // Only the query restarts the search; pick / fallbackSearch use refs and stable store actions.
+  }, [query])
 
   async function pick(item: Suggestion | Place) {
     pickCtrl.current?.abort()
     const ctrl = new AbortController()
     pickCtrl.current = ctrl
-    setQuery(item.title)
-    setOpen(false)
-    setActive(-1)
     try {
-      goToPlace(isPlace(item) ? item : await resolve(item, ctrl.signal))
+      const place = isPlace(item) ? item : await resolve(item, ctrl.signal)
+      goToPlace(place)
+      onClose()
     } catch (e) {
-      if (isAbort(e)) return
-      setStatus('locate-failed')
-      setOpen(true)
+      if (!isAbort(e)) setStatus('locate-failed')
     }
   }
 
-  /** Nominatim (OSM) on Enter, used only when the as-you-type sources found nothing. */
+  /** Nominatim (OSM), only on Enter and only when the as-you-type sources found nothing. */
   async function fallbackSearch(q: string) {
     pickCtrl.current?.abort()
     const ctrl = new AbortController()
@@ -147,23 +217,16 @@ export function SearchBox({ className = '' }: { className?: string }) {
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      if (!items.length) return
       e.preventDefault()
-      setOpen(true)
-      // Cycles through -1 (nothing highlighted, the typed text) and 0…n-1.
-      const step = e.key === 'ArrowDown' ? 1 : -1
+      if (!items.length) return
+      // Cycles through -1 (nothing highlighted) and 0…n-1.
       const n = items.length + 1
+      const step = e.key === 'ArrowDown' ? 1 : -1
       setActive((i) => ((i + 1 + step + n) % n) - 1)
-      return
-    }
-    if (e.key === 'Escape') {
-      if (open) setOpen(false)
-      else inputRef.current?.blur()
       return
     }
     if (e.key !== 'Enter') return
     e.preventDefault()
-    setOpen(true)
     if (active >= 0 && items[active]) return pick(items[active])
     if (showRecents) return
     if (status === 'loading') {
@@ -171,27 +234,36 @@ export function SearchBox({ className = '' }: { className?: string }) {
       return
     }
     if (suggestions.length) return pick(suggestions[0])
-    if (status === 'done' || status === 'idle') fallbackSearch(term.trim())
+    if (status === 'done' || status === 'idle') fallbackSearch(query.trim())
   }
 
   const message =
     showRecents ? null
-    : status === 'done' && !suggestions.length ? 'No results'
+    : status === 'done' && !suggestions.length ? 'No results in Spain'
     : (MESSAGES[status] ?? null)
 
-  const sources = [...new Set(suggestions.map((s) => s.source))]
-  const showPanel = open && (items.length > 0 || message !== null)
-
   return (
-    <div className={`relative ${className}`}>
-      <div className="flex items-center h-10 px-3 gap-2 rounded-xl bg-white shadow-[0px_2px_12px_#1F232833] focus-within:ring-2 focus-within:ring-[#2F6BFF]/40">
-        <SearchIcon />
+    <div
+      ref={cardRef}
+      role="search"
+      // Escape from anywhere in the card (input, ✕, Clear). Marked handled so other
+      // Escape listeners (e.g. the analysis start card) leave it alone.
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return
+        e.preventDefault()
+        onClose()
+      }}
+      style={{ left, '--sv-from-x': `${fromX - left}px` } as CSSProperties}
+      className={`sv-search-card [font-synthesis:none] fixed z-50 top-[76px] w-[380px] rounded-[13px] overflow-hidden antialiased ${FLOAT}`}
+    >
+      <div className="flex items-center h-11 pl-3 pr-2 gap-2">
+        <SearchIcon size={18} />
         <input
           ref={inputRef}
           type="text"
           role="combobox"
-          aria-label="Search location"
-          aria-expanded={showPanel}
+          aria-label="Search a place in Spain"
+          aria-expanded={items.length > 0}
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
@@ -201,91 +273,76 @@ export function SearchBox({ className = '' }: { className?: string }) {
           value={query}
           onChange={(e) => {
             setQuery(e.target.value)
-            setTerm(e.target.value)
             setActive(-1)
-            setOpen(true)
           }}
-          onFocus={() => setOpen(true)}
-          onClick={() => setOpen(true)}
-          onBlur={() => setOpen(false)}
           onKeyDown={onKeyDown}
-          className="grow min-w-0 bg-transparent outline-none text-black placeholder:text-[#8A9099] text-[13px]/4 text-ellipsis"
+          className="grow min-w-0 bg-transparent outline-none text-ui-fg placeholder:text-ui-fg-muted text-[13px]/4 text-ellipsis"
         />
         {query && (
           <button
             type="button"
             aria-label="Clear search"
-            // Keep focus in the field so the recents list opens straight away.
-            onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               setQuery('')
-              setTerm('')
               setActive(-1)
               inputRef.current?.focus()
             }}
-            className="flex items-center justify-center size-5 rounded-full shrink-0 text-[#6B7280] hover:bg-[#F2F3F5] cursor-pointer"
+            className="flex items-center justify-center size-6 rounded-lg shrink-0 cursor-pointer hover:bg-ui-track"
           >
-            <svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+            <svg width="10" height="10" viewBox="0 0 10 10" stroke="var(--ui-icon)" strokeWidth="1.5" strokeLinecap="round">
               <path d="M2 2l6 6M8 2L2 8" />
             </svg>
           </button>
         )}
+        <kbd className="shrink-0 py-0.5 px-1.5 rounded-[5px] bg-ui-track font-sans font-medium text-ui-fg-muted text-[10px]/3.5">
+          Esc
+        </kbd>
       </div>
 
-      {showPanel && (
-        <div
-          // Clicks inside the panel must not blur the input (which would close it first).
-          onMouseDown={(e) => e.preventDefault()}
-          className="absolute left-0 right-0 top-full mt-1.5 py-1.5 rounded-xl bg-white shadow-[0px_6px_24px_#1F23282E] text-xs/4 overflow-hidden"
-        >
+      {(items.length > 0 || message || status === 'loading') && (
+        <div className="border-t border-ui-border p-1.5">
           {showRecents && items.length > 0 && (
-            <div className="flex items-center justify-between px-3 pt-1 pb-1.5">
-              <span className="font-semibold text-[#6B7280] text-[11px]/3.5 uppercase tracking-wide">Recent</span>
-              <button type="button" onClick={clearRecents} className="text-[#2F6BFF] text-[11px]/3.5 cursor-pointer hover:underline">
+            <div className="flex items-center justify-between px-2 pt-1 pb-1.5">
+              <span className="font-medium text-ui-fg-muted text-[11px]/3.5">Recent</span>
+              <button type="button" onClick={clearRecents} className="text-ui-fg-muted text-[11px]/3.5 cursor-pointer hover:text-ui-fg">
                 Clear
               </button>
             </div>
           )}
 
           {items.length > 0 && (
-            <ul id={listId} role="listbox" aria-label={showRecents ? 'Recent searches' : 'Search suggestions'}>
-              {items.map((item, i) => {
-                const outside = isPlace(item) ? false : !item.inCatalonia
-                return (
-                  <li
-                    key={item.key}
-                    id={`${listId}-${i}`}
-                    role="option"
-                    aria-selected={i === active}
-                    onClick={() => pick(item)}
-                    onMouseEnter={() => setActive(i)}
-                    className={`flex items-start px-3 py-2 gap-2.5 cursor-pointer ${i === active ? 'bg-[#EEF3FF]' : ''}`}
-                  >
-                    {showRecents ? <ClockIcon /> : <PinIcon />}
-                    <div className="flex flex-col grow min-w-0 gap-0.5">
-                      <span className="font-semibold text-black text-[13px]/4 truncate">{item.title}</span>
-                      {item.subtitle && <span className="text-[#6B7280] text-xs/4 truncate">{item.subtitle}</span>}
-                    </div>
-                    {outside && (
-                      <span className="shrink-0 mt-0.5 text-[#8A9099] text-[11px]/3.5" title="Land analysis is available in Catalonia for now">
-                        Map only
-                      </span>
-                    )}
-                  </li>
-                )
-              })}
+            <ul id={listId} role="listbox" aria-label={showRecents ? 'Recent searches' : 'Search results'}>
+              {items.map((item, i) => (
+                <li
+                  key={item.key}
+                  id={`${listId}-${i}`}
+                  role="option"
+                  aria-selected={i === active}
+                  onClick={() => pick(item)}
+                  onMouseEnter={() => setActive(i)}
+                  onMouseLeave={() => setActive(-1)}
+                  className={`flex items-center px-2 py-1.5 gap-2.5 rounded-lg cursor-pointer ${i === active ? ACTIVE_TILE : ''}`}
+                >
+                  {showRecents ? <ClockIcon /> : <PlaceIcon />}
+                  <div className="flex flex-col grow min-w-0">
+                    <span className="font-semibold text-ui-fg text-[13px]/4.5 truncate">{item.title}</span>
+                    {item.subtitle && <span className="text-ui-fg-muted text-xs/4 truncate">{item.subtitle}</span>}
+                  </div>
+                </li>
+              ))}
             </ul>
           )}
 
-          {message && (
-            <p role="status" className="px-3 py-2 text-[#6B7280] text-[13px]/4">
-              {message}
+          {status === 'loading' && !showRecents && (
+            <p role="status" className="flex items-center gap-2 px-2 py-2 text-ui-fg-muted text-[13px]/4">
+              <Spinner />
+              Searching…
             </p>
           )}
 
-          {!showRecents && sources.length > 0 && status === 'done' && (
-            <p className="px-3 pt-1.5 pb-0.5 mt-1 border-t border-t-[#F2F3F5] text-[#8A9099] text-[11px]/3.5">
-              {sources.map((s) => SOURCE_ATTRIBUTION[s]).join(' · ')}
+          {message && (
+            <p role="status" className="px-2 py-2 text-ui-fg-muted text-[13px]/4">
+              {message}
             </p>
           )}
         </div>

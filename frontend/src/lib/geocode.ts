@@ -16,7 +16,7 @@ export type SearchSource = 'cartociudad' | 'icgc' | 'osm' | 'catastro'
 export const SOURCE_ATTRIBUTION: Record<SearchSource, string> = {
   cartociudad: 'Search: CartoCiudad (IGN)',
   icgc: 'ICGC',
-  osm: 'Search © OpenStreetMap contributors',
+  osm: '© OpenStreetMap contributors',
   catastro: 'Catastro (DGC)',
 }
 
@@ -49,11 +49,11 @@ const ICGC = 'https://eines.icgc.cat/geocodificador/autocompletar'
 const PHOTON = 'https://photon.komoot.io/api/'
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search'
 const CATASTRO =
-  'https://ovc.catastro.meh.es/ovcservweb/OVCSWLocalizacionRC/OVCCoordenadas.asmx/Consulta_CPMRC'
+  'https://ovc.catastro.meh.es/OVCServWeb/OVCWcfCallejero/COVCCoordenadas.svc/json/Consulta_CPMRC'
 
 const SPAIN_BBOX_PARAM = '-18.2,27.6,4.4,43.9'
 const CATALAN_PROVINCES: Record<string, string> = { '08': 'Barcelona', '17': 'Girona', '25': 'Lleida', '43': 'Tarragona' }
-const MAX_RESULTS = 8
+const MAX_RESULTS = 6
 const ICGC_TIMEOUT_MS = 2500
 
 /* ---------- Helpers ---------- */
@@ -201,7 +201,7 @@ function cartoSuggestion(c: CartoCandidate): Suggestion {
 }
 
 async function cartoCandidates(q: string, signal: AbortSignal): Promise<Suggestion[]> {
-  const list = await getJson<CartoCandidate[]>(`${CARTO}/candidates?q=${enc(q)}&limit=5`, signal)
+  const list = await getJson<CartoCandidate[]>(`${CARTO}/candidates?q=${enc(q)}&limit=6`, signal)
   return list.map(cartoSuggestion).filter((s) => !s.point || isInSpain(...s.point))
 }
 
@@ -382,24 +382,29 @@ async function cadastral(ref: string, signal: AbortSignal): Promise<Suggestion[]
     if (isAbort(e)) throw e
   }
 
-  let xml: string
+  interface CatastroCoord {
+    geo: { xcen: string; ycen: string }
+    ldt?: string
+  }
+  let coord: CatastroCoord | undefined
   try {
-    const res = await fetch(`${CATASTRO}?Provincia=&Municipio=&SRS=EPSG:4326&RC=${enc(ref)}`, { signal })
-    xml = await res.text()
+    const data = await getJson<{
+      Consulta_CPMRCResult?: { coordenadas?: { coord?: CatastroCoord[] } }
+    }>(`${CATASTRO}?SRS=EPSG:4326&RefCat=${enc(ref)}`, signal)
+    coord = data.Consulta_CPMRCResult?.coordenadas?.coord?.[0]
   } catch (e) {
     if (isAbort(e)) throw e
     throw new CadastralUnavailableError('Cadastral search coming soon')
   }
+  if (!coord) return []
 
-  const doc = new DOMParser().parseFromString(xml, 'text/xml')
-  const text = (tag: string) => doc.getElementsByTagName(tag)[0]?.textContent ?? ''
-  const point: [number, number] = [parseFloat(text('xcen')), parseFloat(text('ycen'))]
+  const point: [number, number] = [parseFloat(coord.geo.xcen), parseFloat(coord.geo.ycen)]
   if (!point.every(Number.isFinite) || !isInSpain(...point)) return []
   return [
     {
       key: `catastro:${ref}`,
       title: ref,
-      subtitle: text('ldt') ? tidy(text('ldt')) : 'Cadastral reference',
+      subtitle: coord.ldt ? tidy(coord.ldt) : 'Cadastral reference',
       source: 'catastro',
       point,
       zoom: 18,

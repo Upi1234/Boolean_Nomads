@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { useApp } from '../../store'
+import { isTyping, useApp } from '../../store'
 import { DefinePlotCard } from './DefinePlotCard'
 import { StartAnalysisCard } from './StartAnalysisCard'
 import { ConfigurePanel } from './ConfigurePanel'
@@ -26,6 +26,18 @@ export function AnalysisFlow() {
     const t = setTimeout(resolveNext, RESOLVE_MS)
     return () => clearTimeout(t)
   }, [stage, resolved, total])
+
+  // Escape ends the flow (back to Select). The start card handles its own Escape.
+  useEffect(() => {
+    if (stage === null || stage === 'start') return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || isTyping(e.target)) return
+      e.preventDefault()
+      useApp.getState().exitAnalysis()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [stage])
 
   return (
     <>

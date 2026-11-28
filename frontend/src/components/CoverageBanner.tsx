@@ -1,22 +1,23 @@
 import { useApp } from '../store'
+import { FLOAT } from './ui'
 
-/** Shown when the map is outside Catalonia, where land analysis isn't available yet. */
-export function CoverageBanner({ className = '' }: { className?: string }) {
+/** Shown after a search lands outside Catalonia, where land analysis isn't available yet. */
+export function CoverageBanner() {
   const coverage = useApp((s) => s.coverage)
   if (coverage === 'full') return null
   return (
     <div
       role="status"
-      className={`flex items-start py-2 px-3 gap-2 rounded-xl bg-white/95 shadow-[0px_2px_12px_#1F232833] text-[#1F2328] text-xs/4 ${className}`}
+      className={`[font-synthesis:none] fixed z-30 top-[18px] left-[calc(50%+var(--map-left,0px)/2)] -translate-x-1/2 transition-[left] duration-200 ease-out motion-reduce:transition-none flex items-center h-9 px-3 gap-2 rounded-[13px] antialiased text-ui-fg text-xs/4 whitespace-nowrap ${FLOAT}`}
     >
-      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" className="shrink-0 mt-px">
-        <circle cx="7" cy="7" r="6" stroke="#6B7280" strokeWidth="1.3" />
-        <path d="M7 6.2v3.6" stroke="#6B7280" strokeWidth="1.4" strokeLinecap="round" />
-        <circle cx="7" cy="4.2" r="0.85" fill="#6B7280" />
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className="shrink-0">
+        <circle cx="12" cy="12" r="8" stroke="var(--ui-icon)" strokeWidth="1.5" />
+        <path d="M12 11v5" stroke="var(--ui-icon)" strokeWidth="1.5" strokeLinecap="round" />
+        <circle cx="12" cy="8" r="0.9" fill="var(--ui-icon)" />
       </svg>
       <p>
-        <span className="font-semibold">Land analysis is available in Catalonia for now.</span> You can still explore
-        the map and leave comments here.
+        <span className="font-semibold">Land analysis is available in Catalonia for now.</span>{' '}
+        <span className="text-ui-fg-secondary">You can still explore the map.</span>
       </p>
     </div>
   )

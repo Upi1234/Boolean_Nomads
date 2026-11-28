@@ -5,7 +5,7 @@ import type { Feature, Geometry } from 'geojson'
 
 type PaddingOptions = { top: number; bottom: number; left: number; right: number }
 import { bbox, featureCollection, lineString } from '@turf/turf'
-import { useApp, type Analysis } from '../store'
+import { DASHBOARD, useApp, type Analysis } from '../store'
 import { formatArea, formatLength, plotPolygon, plotStats, resultLayer, type LngLat } from '../data/analysis'
 
 /* MapLibre side of the analysis flow: drawing, plot outline, result layers, camera. */
@@ -163,7 +163,8 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
       src(map, 'an-rubber').setData(on ? featureCollection([lineString([last, cursor!])]) : EMPTY)
     }
 
-    const sync = (a: Analysis, prev?: Analysis) => {
+    /** `restored`: the analysis was swapped in by a tab switch, so keep the restored camera. */
+    const sync = (a: Analysis, prev?: Analysis, restored = false) => {
       const drawing = a.stage === 'drawing'
       const vis = (on: boolean) => (on ? 'visible' : 'none')
 
@@ -218,7 +219,7 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
       // Frame the plot beside the open panels whenever the layout changes.
       const padding = stagePadding(a)
       const fitKey = `${a.stage}|${a.stage === 'results' ? !!a.selectedResultId : ''}`
-      if (padding && poly && fitKey !== lastFitKey) {
+      if (padding && poly && fitKey !== lastFitKey && !restored) {
         map.fitBounds(bbox(poly) as [number, number, number, number], { padding: fitPadding(map, padding), maxZoom: 19, duration: FIT_MS })
       }
       lastFitKey = fitKey
@@ -248,9 +249,9 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
       if (useApp.getState().analysis.stage === 'drawing') drawRubber()
     }
     const onKey = (e: KeyboardEvent) => {
-      const { analysis: a, undoVertex } = useApp.getState()
+      const { analysis: a, undoVertex, activeTabId } = useApp.getState()
       const t = e.target as HTMLElement | null
-      if (a.stage !== 'drawing' || (t && ['INPUT', 'TEXTAREA'].includes(t.tagName))) return
+      if (a.stage !== 'drawing' || activeTabId === DASHBOARD || (t && ['INPUT', 'TEXTAREA'].includes(t.tagName))) return
       if (e.key === 'Backspace' || (e.key === 'z' && (e.ctrlKey || e.metaKey))) {
         e.preventDefault()
         undoVertex()
@@ -261,9 +262,10 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
     map.on('dblclick', onDblClick)
     map.on('mousemove', onMove)
     window.addEventListener('keydown', onKey)
-    sync(useApp.getState().analysis)
+    sync(useApp.getState().analysis, undefined, true)
     const unsub = useApp.subscribe((s, p) => {
-      if (s.analysis !== p.analysis) sync(s.analysis, p.analysis)
+      if (s.activeTabId !== p.activeTabId) sync(s.analysis, undefined, true)
+      else if (s.analysis !== p.analysis) sync(s.analysis, p.analysis)
     })
 
     return () => {

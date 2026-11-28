@@ -3,11 +3,10 @@ import * as maplibregl from 'maplibre-gl'
 import type { StyleSpecification } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
-import { basemapOf, is3d, isTyping, useApp } from '../store'
+import { useApp } from '../store'
 import { plotById } from '../data/plots'
 import { mapHandle, START_ZOOM } from '../lib/mapHandle'
 import {
-  START_CENTER,
   SLOPE_COLORS,
   plot,
   plotAreaLabel,
@@ -15,8 +14,6 @@ import {
   slopeZones,
   bestZone,
   bestZoneLabelAnchor,
-  protectedOverlap,
-  floodZone,
 } from '../data/plot'
 import { CATALONIA, MAP_MAX_BOUNDS, MAP_MIN_ZOOM } from '../lib/regions'
 import { SOURCE_ATTRIBUTION, type SearchSource } from '../lib/geocode'
@@ -27,8 +24,6 @@ import { AnalysingOverlay } from './analysis/AnalysingOverlay'
 // doesn't provide — without this, GeoJSON layers (plot, slope, zones) never render.
 maplibregl.setWorkerUrl(workerUrl)
 
-const TERRAIN = { source: 'dem', exaggeration: 1 } as const
-
 const style: StyleSpecification = {
   version: 8,
   sources: {
@@ -38,14 +33,6 @@ const style: StyleSpecification = {
       tileSize: 256,
       maxzoom: 19,
       attribution: 'Imagery © Esri, Maxar, Earthstar Geographics, GIS User Community',
-    },
-    dem: {
-      type: 'raster-dem',
-      tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
-      encoding: 'terrarium',
-      tileSize: 256,
-      maxzoom: 15,
-      attribution: 'Terrain © Mapzen, AWS Terrain Tiles',
     },
     osm: {
       type: 'raster',
@@ -83,15 +70,9 @@ const style: StyleSpecification = {
   ],
 }
 
-/** Map layer ids controlled by each store toggle. */
-const TOGGLED_LAYERS = {
-  plot: ['plot-line'],
-  slope: ['slope-fill'],
-  flood: ['flood-fill', 'flood-line'],
-  constraints: ['protected-fill', 'protected-line'],
-} as const
+/** Demo-plot overlays, hidden while the analysis flow runs. */
+const DEMO_LAYERS = ['plot-line', 'slope-fill'] as const
 
-const EASE_MS = 800
 const FLY_MS = 1600
 /** The Catalonia outline shows only when zoomed out, to show where analysis is available. */
 const BOUNDARY_MAX_ZOOM = 9
@@ -103,38 +84,12 @@ function attributionControl(sources: SearchSource[]) {
   })
 }
 
-function setRotation(map: maplibregl.Map, enabled: boolean) {
-  if (enabled) {
-    map.dragRotate.enable()
-    map.touchZoomRotate.enableRotation()
-    map.touchPitch.enable()
-    map.keyboard.enableRotation()
-  } else {
-    map.dragRotate.disable()
-    map.touchZoomRotate.disableRotation()
-    map.touchPitch.disable()
-    map.keyboard.disableRotation()
-  }
-}
-
-/** Terrain is on only in 3D and while the "3D terrain" layer toggle is on. */
-function syncTerrain(map: maplibregl.Map) {
-  const { view, layers } = useApp.getState()
-  map.setTerrain(is3d(view) && layers.terrain ? TERRAIN : null)
-}
-
-/** 8×8 diagonal red hatch for the protected-area fill. */
-function hatchImage() {
-  const size = 8
-  const data = new Uint8Array(size * size * 4)
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const i = (y * size + x) * 4
-      const onStripe = (x + y) % size < 2
-      data.set(onStripe ? [214, 69, 69, 220] : [214, 69, 69, 40], i)
-    }
-  }
-  return { width: size, height: size, data }
+/** The map is always 2D and north-up: no rotation or tilt gestures. */
+function disableRotation(map: maplibregl.Map) {
+  map.dragRotate.disable()
+  map.touchZoomRotate.disableRotation()
+  map.touchPitch.disable()
+  map.keyboard.disableRotation()
 }
 
 function labelEl(text: string, className: string) {
@@ -144,13 +99,9 @@ function labelEl(text: string, className: string) {
   return el
 }
 
-/** Returns the demo plot's HTML labels, so layer toggles and the analysis flow can hide them. */
+/** Returns the demo plot's HTML labels, so the analysis flow can hide them. */
 function addOverlays(map: maplibregl.Map): { plotLabel: maplibregl.Marker; zoneLabel: maplibregl.Marker } {
-  map.addImage('hatch', hatchImage(), { pixelRatio: 2 })
-
   map.addSource('slope', { type: 'geojson', data: slopeZones })
-  map.addSource('flood', { type: 'geojson', data: floodZone })
-  map.addSource('protected', { type: 'geojson', data: protectedOverlap })
   map.addSource('best-zone', { type: 'geojson', data: bestZone })
   map.addSource('plot', { type: 'geojson', data: plot })
   map.addSource('catalonia', {
@@ -186,34 +137,6 @@ function addOverlays(map: maplibregl.Map): { plotLabel: maplibregl.Marker; zoneL
     },
   })
   map.addLayer({
-    id: 'flood-fill',
-    type: 'fill',
-    source: 'flood',
-    layout: { visibility: 'none' },
-    paint: { 'fill-color': '#3B82F6', 'fill-opacity': 0.45 },
-  })
-  map.addLayer({
-    id: 'flood-line',
-    type: 'line',
-    source: 'flood',
-    layout: { visibility: 'none' },
-    paint: { 'line-color': '#2563EB', 'line-width': 1.5 },
-  })
-  map.addLayer({
-    id: 'protected-fill',
-    type: 'fill',
-    source: 'protected',
-    layout: { visibility: 'none' },
-    paint: { 'fill-pattern': 'hatch' },
-  })
-  map.addLayer({
-    id: 'protected-line',
-    type: 'line',
-    source: 'protected',
-    layout: { visibility: 'none' },
-    paint: { 'line-color': '#D64545', 'line-width': 1.5 },
-  })
-  map.addLayer({
     id: 'best-zone-line',
     type: 'line',
     source: 'best-zone',
@@ -228,7 +151,7 @@ function addOverlays(map: maplibregl.Map): { plotLabel: maplibregl.Marker; zoneL
     paint: { 'line-color': '#2F6BFF', 'line-width': 2.5 },
   })
 
-  // HTML labels (no glyph server / API key needed); markers follow the terrain.
+  // HTML labels (no glyph server / API key needed).
   const plotLabel = new maplibregl.Marker({ element: labelEl(plotAreaLabel, 'bg-[#2F6BFF] text-white'), anchor: 'bottom', offset: [0, -6] })
     .setLngLat(plotLabelAnchor)
     .addTo(map)
@@ -248,17 +171,14 @@ export function MapView() {
   const plotLabelRef = useRef<maplibregl.Marker | null>(null)
   const zoneLabelRef = useRef<maplibregl.Marker | null>(null)
 
-  const layers = useApp((s) => s.layers)
   const view = useApp((s) => s.view)
-  const basemap = basemapOf(view)
-  const viewMode = is3d(view) ? '3d' : '2d'
-  const slopeOpacity = useApp((s) => s.slopeOpacity)
   const leftOpen = useApp((s) => s.leftOpen)
   const selectedPlot = useApp((s) => s.selectedPlot)
   const plotFlyTick = useApp((s) => s.plotFlyTick)
   const coverage = useApp((s) => s.coverage)
-  const searchPlace = useApp((s) => s.searchPlace)
   const searchSources = useApp((s) => s.searchSources)
+  const restoreView = useApp((s) => s.restoreView)
+  const activeTabId = useApp((s) => s.activeTabId)
   // While the analysis flow runs, the demo plot's overlays give way to the drawn plot.
   const analysing = useApp((s) => s.analysis.stage !== null && s.analysis.stage !== 'start')
 
@@ -269,14 +189,15 @@ export function MapView() {
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
 
-    // Starts flat and top-down (2D): no tilt, no rotation, no terrain.
-    // Opens on the demo plot. Without a plot it would open on SPAIN_VIEW (regions.ts).
+    // Always flat and top-down (2D): no tilt, no rotation.
+    // Opens on the active project's view (the demo plot on a first visit).
     // Panning is limited to Spain (+1°), since search covers only Spain.
+    const { mapCenter, mapZoom } = useApp.getState()
     const m = new maplibregl.Map({
       container: containerRef.current,
       style,
-      center: START_CENTER,
-      zoom: START_ZOOM,
+      center: mapCenter,
+      zoom: mapZoom,
       minZoom: MAP_MIN_ZOOM,
       maxBounds: MAP_MAX_BOUNDS,
       pitch: 0,
@@ -288,22 +209,13 @@ export function MapView() {
     mapRef.current = m
     mapHandle.current = m
     setMap(m)
-    setRotation(m, false)
+    disableRotation(m)
 
     m.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left')
     m.on('zoom', () => useApp.getState().setMapZoom(m.getZoom()))
     m.on('moveend', () => useApp.getState().setMapCenter(m.getCenter().toArray()))
 
     m.on('load', () => {
-      m.setSky({
-        'sky-color': '#9CC8F2',
-        'horizon-color': '#E6EEF6',
-        'fog-color': '#E6EEF6',
-        'sky-horizon-blend': 0.6,
-        'horizon-fog-blend': 0.6,
-        'fog-ground-blend': 0.4,
-        'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 12, 0],
-      })
       const labels = addOverlays(m)
       plotLabelRef.current = labels.plotLabel
       zoneLabelRef.current = labels.zoneLabel
@@ -334,87 +246,59 @@ export function MapView() {
     }
   }, [map, searchSources])
 
-  // Fly to the picked search result and mark it.
-  const markerRef = useRef<maplibregl.Marker | null>(null)
-  useEffect(() => {
-    if (!map || !searchPlace) return
-    const { lng, lat, bbox, zoom } = searchPlace
-    markerRef.current ??= new maplibregl.Marker({ color: '#1F2328' })
-    markerRef.current.setLngLat([lng, lat]).addTo(map)
-    if (bbox && (bbox[2] - bbox[0] > 1e-5 || bbox[3] - bbox[1] > 1e-5)) {
-      map.fitBounds(bbox, { maxZoom: zoom, padding: 80, duration: FLY_MS })
-    } else {
-      map.flyTo({ center: [lng, lat], zoom, duration: FLY_MS })
-    }
-  }, [map, searchPlace])
-  useEffect(
-    () => () => {
-      markerRef.current?.remove()
-    },
-    [],
-  )
+  // Search results fly the camera from the pick action itself (flyToPlace in lib/mapHandle),
+  // never from an effect, so nothing re-centres the map after the user pans away.
 
-  // Layer visibility (basemap, labels, overlays) + terrain, synced from the store.
+  // Tab switch: put the map back exactly where the project was left.
+  useEffect(() => {
+    if (!map || !restoreView) return
+    map.stop()
+    map.jumpTo({ center: restoreView.center, zoom: restoreView.zoom })
+  }, [map, restoreView])
+
+  // Search pin: dark dot + name. Replaced by the next search, removed when drawing starts.
+  const searchResult = useApp((s) => s.searchResult)
+  useEffect(() => {
+    if (!map || !searchResult) return
+    const el = document.createElement('div')
+    el.className = 'sv-search-pin'
+    const dot = document.createElement('span')
+    dot.className = 'sv-search-pin-dot'
+    const label = document.createElement('span')
+    label.className = 'sv-search-pin-label'
+    label.textContent = searchResult.name
+    el.append(dot, label)
+    // Anchored on the dot's centre (6px in from the left edge).
+    const marker = new maplibregl.Marker({ element: el, anchor: 'left', offset: [-6, 0] })
+      .setLngLat([searchResult.lng, searchResult.lat])
+      .addTo(map)
+    return () => {
+      marker.remove()
+    }
+  }, [map, searchResult])
+
+  // Layer visibility (basemap, labels, demo overlays). Analysis result layers are
+  // shown from the results panel instead (lib/analysisMap.ts).
   useEffect(() => {
     if (!map || !ready) return
     const vis = (on: boolean) => (on ? 'visible' : 'none')
-    map.setLayoutProperty('satellite', 'visibility', vis(basemap === 'satellite' && layers.satellite))
-    map.setLayoutProperty('osm', 'visibility', vis(basemap === 'map'))
+    map.setLayoutProperty('satellite', 'visibility', vis(view === 'satellite'))
+    map.setLayoutProperty('osm', 'visibility', vis(view === 'map'))
     // OSM tiles already include labels, so the Esri label overlays only show on satellite.
-    const labels = vis(basemap === 'satellite' && layers.labels)
+    const labels = vis(view === 'satellite')
     map.setLayoutProperty('labels-streets', 'visibility', labels)
     map.setLayoutProperty('labels-places', 'visibility', labels)
-    // Analysis overlays exist only inside Catalonia; elsewhere they stay hidden.
-    for (const [key, ids] of Object.entries(TOGGLED_LAYERS)) {
-      const visibility = vis(!analysing && coverage === 'full' && layers[key as keyof typeof TOGGLED_LAYERS])
-      for (const id of ids) map.setLayoutProperty(id, 'visibility', visibility)
-    }
+    // Demo overlays exist only inside Catalonia; elsewhere they stay hidden.
+    for (const id of DEMO_LAYERS) map.setLayoutProperty(id, 'visibility', vis(!analysing && coverage === 'full'))
     map.setLayoutProperty('best-zone-line', 'visibility', vis(!analysing))
-    plotLabelRef.current?.getElement().classList.toggle('hidden', analysing || !layers.plot)
+    plotLabelRef.current?.getElement().classList.toggle('hidden', analysing)
     zoneLabelRef.current?.getElement().classList.toggle('hidden', analysing)
-    // In 2D terrain stays off; the 2D transition removes it once its ease ends.
-    if (is3d(useApp.getState().view)) syncTerrain(map)
-  }, [map, ready, layers, basemap, coverage, analysing])
+  }, [map, ready, view, coverage, analysing])
 
-  // 2D ⇄ 3D transitions. Skipped on the first run: the map already starts in 2D.
-  const prevMode = useRef(viewMode)
-  useEffect(() => {
-    if (!map || !ready || prevMode.current === viewMode) return
-    prevMode.current = viewMode
-
-    if (viewMode === '3d') {
-      map.setMaxPitch(85)
-      syncTerrain(map)
-      setRotation(map, true)
-      map.easeTo({ pitch: 60, duration: EASE_MS })
-      return
-    }
-
-    map.easeTo({ pitch: 0, bearing: 0, duration: EASE_MS })
-    map.once('moveend', () => {
-      // The user may have switched back to 3D before the ease finished.
-      if (is3d(useApp.getState().view)) return
-      map.setTerrain(null)
-      setRotation(map, false)
-      map.setMaxPitch(0)
-    })
-  }, [map, ready, viewMode])
-
-  // "3" toggles 3D ⇄ satellite (ignored while typing).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== '3' || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return
-      const { view, setView } = useApp.getState()
-      setView(is3d(view) ? 'satellite' : '3d')
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
-
-  // The left rail + panel change the map's width: re-measure the canvas.
+  // The left rail + panel and the Dashboard change the map's size: re-measure the canvas.
   useEffect(() => {
     map?.resize()
-  }, [map, leftOpen])
+  }, [map, leftOpen, activeTabId])
 
   // Fly to a plot when its row is clicked (only plots with geometry).
   useEffect(() => {
@@ -422,12 +306,6 @@ export function MapView() {
     const bounds = plotById(selectedPlot)?.bounds
     if (bounds) map.fitBounds(bounds, { padding: 120, maxZoom: START_ZOOM, duration: FLY_MS })
   }, [map, selectedPlot, plotFlyTick])
-
-  // Slope overlay opacity (store value is 0–100).
-  useEffect(() => {
-    if (!map || !ready) return
-    map.setPaintProperty('slope-fill', 'fill-opacity', slopeOpacity / 100)
-  }, [map, ready, slopeOpacity])
 
   // maplibre-gl.css forces `position: relative` on the map container (and, being
   // unlayered, beats Tailwind utilities), so positioning lives on a wrapper.

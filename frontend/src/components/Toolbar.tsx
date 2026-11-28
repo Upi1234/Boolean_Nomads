@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
 import { isTyping, useApp, type ToolId, type ToolModes, type View } from '../store'
 import {
-  AnalyseIcon,
-  AttachIcon,
   CaretIcon,
   CommentIcon,
-  CubeIcon,
   DrawPlotIcon,
   GlobeIcon,
   MapIcon,
@@ -31,8 +28,6 @@ const TOOLS: ToolDef[] = [
   { id: 'measure', label: 'Measure', shortcut: 'M', icon: MeasureIcon },
   { id: 'comment', label: 'Comment', shortcut: 'C', icon: CommentIcon },
   { id: 'note', label: 'Note', shortcut: 'N', icon: NoteIcon },
-  { id: 'attach', label: 'Attach', icon: AttachIcon },
-  { id: 'analyse', label: 'Analyse', shortcut: 'A', icon: AnalyseIcon },
 ]
 
 /** Chevron menus: each option sets the tool and its sub-mode. */
@@ -50,10 +45,6 @@ const MENUS: { [K in MenuTool]: { mode: ToolModes[K]; label: string; shortcut?: 
     { mode: 'area', label: 'Area' },
     { mode: 'elevation', label: 'Elevation profile' },
   ],
-  attach: [
-    { mode: 'photo', label: 'Photo' },
-    { mode: 'document', label: 'Document' },
-  ],
 }
 
 const hasMenu = (id: ToolId): id is MenuTool => id in MENUS
@@ -61,7 +52,6 @@ const hasMenu = (id: ToolId): id is MenuTool => id in MENUS
 const VIEWS: { id: View; label: string; icon: IconC }[] = [
   { id: 'map', label: 'Map', icon: MapIcon },
   { id: 'satellite', label: 'Satellite', icon: GlobeIcon },
-  { id: '3d', label: '3D', icon: CubeIcon },
 ]
 
 export function Toolbar() {
@@ -84,11 +74,11 @@ export function Toolbar() {
       switch (e.key.toLowerCase()) {
         case 'v': return setToolMode('select', 'select')
         case 'h': return setToolMode('select', 'hand')
-        case 'p': return setToolMode('draw', 'polygon')
+        // Same as clicking Draw plot: runs the analysis flow (start card first).
+        case 'p': return setTool('draw')
         case 'm': return setTool('measure')
         case 'c': return setTool('comment')
         case 'n': return setTool('note')
-        case 'a': return setTool('analyse')
       }
     }
     window.addEventListener('keydown', onKey)
@@ -109,7 +99,7 @@ export function Toolbar() {
   return (
     <div
       ref={ref}
-      className={`fixed z-50 left-1/2 -translate-x-1/2 bottom-3 h-12 flex items-center p-2 rounded-[13px] gap-2 text-xs/4 ${FLOAT}`}
+      className={`fixed z-50 left-[calc(50%+var(--map-left,0px)/2)] -translate-x-1/2 transition-[left] duration-200 ease-out motion-reduce:transition-none bottom-3 h-12 flex items-center p-2 rounded-[13px] gap-2 text-xs/4 ${FLOAT}`}
     >
       {/* Tool group */}
       <div role="toolbar" aria-label="Tools" className="flex items-center gap-2">
