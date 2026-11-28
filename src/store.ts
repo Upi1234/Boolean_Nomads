@@ -3,7 +3,9 @@ import type { KeyboardEvent } from 'react'
 
 /* ---------- Types ---------- */
 
-export type LayerId = 'satellite' | 'terrain' | 'slope' | 'flood' | 'constraints'
+export type LayerId = 'satellite' | 'labels' | 'terrain' | 'slope' | 'flood' | 'constraints'
+export type ViewMode = '2d' | '3d'
+export type Basemap = 'satellite' | 'map'
 export type ToolId = 'select' | 'comment' | 'note' | 'photo' | 'doc' | 'measure' | 'house' | 'actions'
 export type PersonId = 'jordi' | 'marta' | 'pere' | 'a'
 export type Decision = 'go' | 'no-go' | null
@@ -38,6 +40,8 @@ export const ME = { name: 'You', person: 'a' as PersonId }
 interface AppState {
   selectedCheck: string
   layers: Record<LayerId, boolean>
+  viewMode: ViewMode
+  basemap: Basemap
   slopeOpacity: number
   activeTool: ToolId
   commentOpen: boolean
@@ -49,6 +53,8 @@ interface AppState {
 
   selectCheck: (id: string) => void
   toggleLayer: (id: LayerId) => void
+  toggleViewMode: () => void
+  setBasemap: (b: Basemap) => void
   setSlopeOpacity: (v: number) => void
   setTool: (id: ToolId) => void
   closeComment: () => void
@@ -63,7 +69,9 @@ const uid = () => String(nextId++)
 
 export const useApp = create<AppState>()((set, get) => ({
   selectedCheck: 'slope',
-  layers: { satellite: true, terrain: true, slope: true, flood: false, constraints: false },
+  layers: { satellite: true, labels: true, terrain: true, slope: true, flood: false, constraints: false },
+  viewMode: '2d',
+  basemap: 'satellite',
   slopeOpacity: 70,
   activeTool: 'comment',
   commentOpen: true,
@@ -99,6 +107,10 @@ export const useApp = create<AppState>()((set, get) => ({
   selectCheck: (id) => set({ selectedCheck: id }),
 
   toggleLayer: (id) => set((s) => ({ layers: { ...s.layers, [id]: !s.layers[id] } })),
+
+  toggleViewMode: () => set((s) => ({ viewMode: s.viewMode === '2d' ? '3d' : '2d' })),
+
+  setBasemap: (basemap) => set({ basemap }),
 
   setSlopeOpacity: (v) => set({ slopeOpacity: Math.round(Math.min(100, Math.max(0, v))) }),
 

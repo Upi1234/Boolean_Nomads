@@ -1,7 +1,7 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import { CheckRow, type CheckRowProps } from './CheckRow'
 import { LayerToggleRow } from './LayerToggleRow'
-import { useApp, type LayerId } from '../store'
+import { useApp, type Basemap, type LayerId } from '../store'
 
 const checks: (Omit<CheckRowProps, 'selected' | 'onSelect'> & { id: string })[] = [
   { id: 'slope', title: 'Slope', status: 'look', detail: 'Median 14% · 30% of plot over 25%', source: 'MDT02 LiDAR · CNIG' },
@@ -13,6 +13,7 @@ const checks: (Omit<CheckRowProps, 'selected' | 'onSelect'> & { id: string })[] 
 
 const layersAbove: { id: LayerId; label: string }[] = [
   { id: 'satellite', label: 'Satellite · PNOA' },
+  { id: 'labels', label: 'Labels' },
   { id: 'terrain', label: '3D terrain' },
   { id: 'slope', label: 'Slope' },
 ]
@@ -90,6 +91,37 @@ function OpacitySlider() {
   )
 }
 
+const basemaps: { id: Basemap; label: string }[] = [
+  { id: 'satellite', label: 'Satellite' },
+  { id: 'map', label: 'Map' },
+]
+
+function BasemapSwitch() {
+  const basemap = useApp((s) => s.basemap)
+  const setBasemap = useApp((s) => s.setBasemap)
+  return (
+    <div role="radiogroup" aria-label="Basemap" className="flex p-0.5 gap-0.5 rounded-lg bg-[#F2F3F5]">
+      {basemaps.map((b) => {
+        const active = basemap === b.id
+        return (
+          <button
+            key={b.id}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => setBasemap(b.id)}
+            className={`grow basis-0 py-1 rounded-md text-xs/4 cursor-pointer ${
+              active ? 'bg-white font-semibold text-black shadow-[0px_1px_2px_#1F23281F]' : 'text-[#6B7280]'
+            }`}
+          >
+            {b.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 export function ChecksPanel() {
   const selectedCheck = useApp((s) => s.selectedCheck)
   const selectCheck = useApp((s) => s.selectCheck)
@@ -123,6 +155,8 @@ export function ChecksPanel() {
       {/* Map layers */}
       <section className="flex flex-col pt-4 gap-2.5 px-5 border-t border-t-[#E3E5E8]">
         <h2 className="pb-0.5 font-semibold text-black text-[15px]/4.5">Map layers</h2>
+
+        <BasemapSwitch />
 
         {layersAbove.map(toggleRow)}
 
