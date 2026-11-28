@@ -8,7 +8,7 @@ Markers: [UNVERIFIED] = not confirmed by a real person or a real API call. [ASSU
 
 ## 1. The idea in one paragraph
 
-SiteScout is a shared workspace where a team (architect, client, engineer) evaluates a piece of land together. Each project lives at a link that everyone on the team opens. The sections Locatan cannot cover (planning and zoning, site visit) appear in the report as empty boxes that the team fills in later. A user draws a plot on a 2D map, and in under a minute gets a site analysis report: terrain, natural hazards, climate, utilities and energy, and neighbourhood context, checked against the user's own criteria for the project (deal-breakers and preferences), with a clear result such as "meets 7 of 9 criteria, 1 deal-breaker failed". Every figure in the report shows its source, unit and confidence level, taken from the Locatan API, so the report can be handed to a client as is.
+SiteScout is a shared workspace where a team (architect, client, engineer) evaluates a piece of land together. Each project lives at a link that everyone on the team opens. Locatan gives the first draft; the team completes it. Whatever Locatan cannot cover (planning class, water and sewer connection, site visit) appears as an open item that the team fills in, and any Locatan value the team knows better can be corrected, with the team member's name and date as its source. Gaps are expected: filling them is the team's work, and the app's job is to show clearly what is still open. A user draws a plot on a 2D map, and in under a minute gets a site analysis report: terrain, natural hazards, climate, utilities and energy, and neighbourhood context, checked against the user's own criteria for the project (deal-breakers and preferences), with a clear result such as "meets 7 of 9 criteria, 1 deal-breaker failed". Every figure in the report shows its source, unit and confidence level, taken from the Locatan API, so the report can be handed to a client as is.
 
 ## 2. Challenge
 
@@ -76,7 +76,7 @@ Known competitor: Autodesk Forma Site Design (site planning, 3D massing, environ
 | 3 | As an architect, I want to see the source, unit and confidence of every figure so that I can cite it to a client | Clicking any number shows where it came from | Each value in the report carries its Locatan citation; shown on click or in a sources table | Core: this is the differentiator and Locatan's own selling point |
 | 4 | As an architect, I want to set my own criteria for the project so that the verdict reflects what matters for this building | Editing a rule (for example the maximum slope) and re-running changes that line from green to red | A preset list of 6 to 8 editable rules; each rule is checked in code against the plot data and shown as green, amber, red or unknown | Core: this is how the tool answers "is it worth building on?" |
 | 7 | As a team member, I want to open the project from a link so that we all look at the same plot, criteria and data | Opening the link in a second browser shows the same project | Each project is saved on the server under an ID; the URL contains the ID; no accounts, no live sync | Core: this is what makes it a team platform |
-| 8 | As a team member, I want to fill in the sections the data cannot cover so that the report becomes complete over time | Typing zoning notes into the empty box, saving, and seeing them after a reload | Editable text boxes for "Planning and legal" and "Site visit", saved with the project | Core: small to build once projects are saved, and it shows honesty about limits |
+| 8 | As a team member, I want to fill in and correct what the data cannot cover so that the report becomes complete over time | Entering "water: at the plot" on a "No data" row turns it from grey to green; the row shows my name and the date as its source; it is still there after a reload | Any field can take a team value (number or choice, plus a note), saved with the project and used by the checks; free-text boxes for "Planning and legal" and "Site visit" | Core: the data will always have gaps, and the team completing them is how a project gets finished |
 | 6 | As an architect, I want to start from a preset for my building type so that setup takes seconds | Choosing "warehouse" loads a different rule list | Presets for house, apartment block and warehouse | Extra: one preset is enough for the demo |
 | 5 | As an architect, I want to export the report so that I can send it to my client | A PDF downloads | Print-to-PDF layout of the report | Extra: improves the hand-over, not needed to prove the idea |
 
@@ -87,8 +87,9 @@ The user defines what a good plot is; the tool measures the plot against it. We 
 - **Deal-breaker:** if it fails, the plot fails. **Preference:** counts towards the score.
 - **Comparison is done in plain Python, not by the LLM**, so the same plot always gets the same result and every line can be traced.
 - **The LLM has two jobs only:** writing the conclusion from the pass and fail list (no numbers of its own), and, as a Could, turning requirements typed in plain language into rules.
-- **Missing data is "unknown", never a pass.** Locatan returns empty values when it has no data.
-- **Only measurable criteria are offered:** the list of possible rules is built from Locatan's field catalogue.
+- **Missing data is "unknown", never a pass, until the team fills it in.** Locatan returns empty values when it has no data; some fields (water, sewer, planning class) are always empty in Catalonia. An unknown line is an open item for the team, not a failure of the tool. Once a team member enters a value, the rule is checked against it, and the line cites that person and date.
+- **Team values never overwrite Locatan data.** The Locatan value stays stored and visible next to the team's correction; removing the correction brings it back.
+- **Only measurable criteria are offered:** the list of possible rules is built from Locatan's field catalogue plus the short list of team fields (planning class, water, sewer, gas, road access, maximum height, setback).
 - **Output:** a checklist, one line per rule: measured value, the user's condition, colour mark, source. Summary on top: "Meets 7 of 9 criteria, 1 deal-breaker failed: flood risk".
 
 ### Report sections (final list depends on what Locatan returns) [UNVERIFIED]
@@ -102,7 +103,7 @@ The user defines what a good plot is; the tool measures the plot against it. We 
 7. Verdict: three strengths, three risks, what to check next
 8. Sources table
 
-The report must not claim that building is legally allowed. Locatan's parcel and permit tools cover France only, so zoning is out of scope and the report says so.
+The report must not claim that building is legally allowed. Locatan's parcel and permit tools cover France only, so zoning comes from the team: they enter the planning class and limits they got from the ajuntament, and the report shows them as team-entered. Even then the report does not say building is allowed.
 
 ### Technical specs
 - **Backend:** Python, FastAPI. One endpoint receives the polygon, calls Locatan, returns data plus report.
@@ -125,7 +126,7 @@ The report must not claim that building is legally allowed. Locatan's parcel and
 | **Sources on every figure**: story 3, core, ~1.5 h. *Why:* the differentiator | |
 | **Rehearsed demo plot with cached fallback**: ~1 h. *Why:* the demo must not fail | |
 | **Shared project link**: story 7, core, ~1.5 h. *Why:* the team story, without accounts | |
-| **Editable empty sections**: story 8, core, ~0.5 h. *Why:* the team completes what the data cannot | |
+| **Team values and editable sections**: story 8, core, ~1.5 h. *Why:* the team completes and corrects what the data cannot | |
 | **Could** | **Won't (this hackathon)** |
 | Comments on each criterion line | Real-time editing, live cursors, permissions |
 | Compare two plots side by side | 3D view and building models |
@@ -134,7 +135,7 @@ The report must not claim that building is legally allowed. Locatan's parcel and
 | Spoken summary (ElevenLabs) | Anywhere outside Catalonia |
 | Deploy on Vultr | User accounts and payments |
 
-Must total: about 13.5 h of roughly 22 person-hours of building time left (as of Sat 17:30). This is well above the 40% guideline. Do not start any Should until the full demo path works. If you are behind at 02:00, cut in this order: editable sections, shared link, sources on click (keep the sources table).
+Must total: about 13.5 h of roughly 22 person-hours of building time left (as of Sat 17:30). This is well above the 40% guideline. Do not start any Should until the full demo path works. If you are behind at 02:00, cut in this order: correcting values Locatan did return (keep filling empty ones), editable text sections, shared link, sources on click (keep the sources table).
 
 ### Demo path
 1. Marta opens the map, centred on Lleida.
@@ -142,7 +143,7 @@ Must total: about 13.5 h of roughly 22 person-hours of building time left (as of
 3. She picks the "apartment block" preset and tightens one rule.
 4. She clicks Analyse. Within a minute the checklist and report appear beside the map: "Meets 7 of 9 criteria, 1 deal-breaker failed".
 5. She clicks the failed flood line and sees its source, unit and confidence.
-6. She types a note into the empty "Planning and legal" box: "Check zoning at the ajuntament".
+6. She sees "Water connection · No data · Add value", picks "at the plot" and adds the note "seen on site". The line turns green and reads "Entered by Marta". In "Planning and legal" she types: "Check zoning at the ajuntament".
 7. She copies the project link. It opens in a second browser as her client, showing the same plot, checklist and note.
 
 ## 7. Business proposal (draft) [ASSUMPTION]
@@ -159,3 +160,4 @@ Done with the Locatan mentor (Sat, about 17:00). Feedback: the idea is great; th
 - Problem: a first site analysis takes days of collecting data from many sources.
 - Evidence we have: the mentor's brief, and our own interviews that made us drop the renter idea. Evidence still needed: one architect or building student confirming the problem.
 - Line: "Draw the plot, get the report, every number cited."
+- Honesty as a feature: the report shows exactly what the data does not know, and the team closes those gaps in the same document.

@@ -24,6 +24,11 @@ of the "apartment block" preset.
 - **Zoning is not served in Lleida.** `zoning_class` and `buildable_status_note` are
   `out_of_coverage` (the source covers the Barcelona metropolitan area only). Section 2 stays a
   TEAM box, as planned.
+- **Gaps are the team's to fill.** Zoning, water, sewer and gas are never served in Lleida, and
+  many other fields come back `absent` or `failed` at some points. That is expected: every such
+  field shows as "No data · Add value" and the user (the project team) enters it in the app (see
+  [REPORT_SPEC.md, Team values](REPORT_SPEC.md#team-values)). Never fill a gap from another field
+  or a guess.
 - **Proximity sets are almost empty.** Only `@airports` and `@ports` are loaded. `@substations`
   answers "members are not loaded on this server". Use the `nearest_*_distance_m` fetch fields
   for sections 8 and 9 instead; they return the same straight-line distances.

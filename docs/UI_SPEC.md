@@ -36,6 +36,14 @@ grey #9CA3AF. Status is always shown as dot + word, never colour alone.
   (pass = "Good", preference fail = "Look at", deal-breaker fail = "Red flag", unknown = "No data"),
   second line = measured value in words, third line in small grey = source and vintage.
 - Click a row: it highlights and a popover shows value, unit, condition, source link, confidence.
+- Every row can take a team value. A "No data" row shows "Add value" inline; any other row has
+  "Edit value" in its popover. The input matches the field (number with unit, or a choice list),
+  plus an optional note ("where did this come from?"). Saving calls `PUT /api/projects/{id}/values/{key}`,
+  the row re-checks at once without refetching, and its source line reads
+  "Entered by <name> · <date>" with a small "Team" tag. If it replaced a Locatan value, the popover
+  shows that value and its source, and a "Remove team value" button that brings it back.
+- Header count includes open items: "<n> checks · <k> to fill in". Open items are a normal state
+  of a project, not an error: grey, never red.
 - "Edit criteria" opens the rule list: per rule a threshold input, a deal-breaker/preference
   toggle and an on/off switch. Preset dropdown on top. Saving re-runs the checks locally in the
   backend without refetching Locatan.
@@ -57,7 +65,9 @@ grey #9CA3AF. Status is always shown as dot + word, never colour alone.
 - Comment selected: its thread (author, time, text), reply box, Resolve button.
   Nothing selected: list of all notes and comments, newest first.
 - No @mentions, no attachments, no live sync. The panel refetches the project every 15 s and on focus.
-- Below: "Planning and legal" and "Site visit" textareas with a Save state. Same data as report sections 2 and 11.
+- Below: "Planning and legal" and "Site visit", same data as report sections 2 and 11.
+  Planning and legal holds the team values of section 2 (planning class, permitted use, maximum
+  height, setback) above its textarea. Both textareas have a Save state.
 - Sign-off chips and Go / No-go buttons from the sketch are a Could item. Do not build unless PLAN.md says so.
 
 ## Landing `/`
@@ -69,5 +79,6 @@ Also a link "Open the demo project". The same search box sits top left on the wo
 
 ## States that must exist
 - Analysing: skeleton rows in Site checks, "Fetching data for 12 sample points...", under a minute.
-- Locatan error or out of coverage: banner with the reason and a Retry button; checks show "No data".
+- Locatan error or out of coverage: banner with the reason and a Retry button; checks show
+  "No data · Add value", so the team can still complete the project by hand.
 - Empty project (no analysis yet): Site checks shows the preset rules in grey with an Analyse button.

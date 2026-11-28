@@ -17,6 +17,7 @@ phase before that. Do not touch Should items before Phase 3 is done.
 | Polygon + area badge | Build (Must) |
 | Report document | Build (Must) as the Report tab. Not in the sketch |
 | Team sections (planning, site visit) | Build (Must), right panel + report |
+| Team values ("No data · Add value", edit any value) | Build (Must). Gaps in the Locatan data are filled in the app by its users (the project team: architect, client, engineer), not by us as developers |
 | Sticky notes and comment pins with threads | Should #1. No @mentions, no files |
 | Satellite layer | Should #2 (one WMS layer, cheap) |
 | Slope colours inside the plot | Should #3, drawn from our own sample points |
@@ -79,14 +80,20 @@ Artem:
 2. Presets as JSON in `backend/app/presets/apartment_block.json`. `GET /api/presets`, `GET /api/fields`.
 3. `PUT /api/projects/{id}` with new rules re-evaluates without refetching.
 4. `report.py`: build the section structure of `docs/REPORT_SPEC.md`; Gemini call for prose with the digit check and the template fallback.
+5. Team values: `Project.team_values`, `PUT` / `DELETE /api/projects/{id}/values/{key}`, merge into
+   measurements as `provider: "team"` (Locatan value kept in `replaces`), the `team.*` keys from
+   `docs/REPORT_SPEC.md` in `GET /api/fields`, and one team rule in the preset
+   (`team.water_connection != "none"`, preference). Tests for the merge and for checks on team values.
 
 Hugo:
 1. ChecksPanel as in the sketch: dot, label, status word, value line, source line, click popover.
 2. Verdict pill. Edit-criteria panel with threshold inputs and the deal-breaker toggle.
 3. Report page: header, checklist and all 13 sections, `<Figure>` popover, sources table, print CSS.
 4. Team sections: two textareas in the right panel and in the report, saved with PUT.
+5. Team values: "Add value" on every "No data" row, "Edit value" in every popover, "Team" tag and
+   "Entered by" source line.
 
-**Check:** change the slope (or any) threshold, the row flips colour and the verdict changes. The report shows every section; clicking any number shows its source. Disable the Gemini key: the report still renders.
+**Check:** change the slope (or any) threshold, the row flips colour and the verdict changes. Enter a water connection on the "No data" row: it turns green, cites the author, and survives a reload; remove it and it is "No data" again. The report shows every section; clicking any number shows its source. Disable the Gemini key: the report still renders.
 
 ## Phase 3: share, demo safety, deploy (01:30 to 03:30)
 
@@ -97,7 +104,7 @@ Hugo:
 
 **Check:** the 7-step demo path from DESIGN.md works on the public URL, and again with the laptop's wifi off against localhost with `DEMO_MODE=1`.
 
-**Cut order if you are behind at 02:00** (from DESIGN.md): editable team sections, then the share link, then sources on click (keep the sources table).
+**Cut order if you are behind at 02:00** (from DESIGN.md): correcting values Locatan did return (keep filling empty ones), then the free-text team sections, then the share link, then sources on click (keep the sources table).
 
 ## Phase 4: Should items, strictly in this order (03:30 onwards, only if Phase 3 passed)
 

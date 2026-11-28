@@ -2,7 +2,11 @@
 
 Shared workspace where a small team (architect, client, engineer) evaluates a plot of land.
 Draw a plot on a map, get site checks against the team's own criteria plus a site analysis
-report, with every figure cited from the Locatan API. Hackathon build: HackEPS 2026, Locatan track.
+report, with every figure cited from the Locatan API. Locatan fills what it can; the people using
+the app fill in what it cannot (planning class, water and sewer connection, site visit) and
+correct what they know better. Gaps in the data are expected, not a bug. In these docs "the team"
+always means the users of a project (architect, client, engineer), never the developers.
+Hackathon build: HackEPS 2026, Locatan track.
 **Hard deadline: Sun 29 Nov 2026, 11:00. Code freeze 09:00.**
 
 Read before working: `DESIGN.md` (product), `PLAN.md` (what to build, in what order),
@@ -54,12 +58,14 @@ npm run build && npx tsc --noEmit
 
 ```
 Measurement { key, provider, label, value|null, unit, status, source, source_url, licence,
-              dataset_vintage, confidence, aggregate?: {min, max, mean, n} }
+              dataset_vintage, confidence, aggregate?: {min, max, mean, n}, replaces?: Measurement }
   status: ok | absent | out_of_coverage | failed | licence_restricted
+  provider: "locatan" | "team" | <other API>
+TeamValue   { key, value, unit, author, note, entered_at }
 Rule        { id, field_key, op: "<="|">="|"=="|"!="|"<"|">", threshold, kind: dealbreaker|preference, label }
 Check       { rule, measurement, result: pass|fail|unknown }
-Project     { id, name, polygon (GeoJSON), area_m2, preset, rules[], measurements{}, checks[],
-              report, team_sections{planning_legal, site_visit}, annotations[], analysed_at }
+Project     { id, name, polygon (GeoJSON), area_m2, preset, rules[], measurements{}, team_values{},
+              checks[], report, team_sections{planning_legal, site_visit}, annotations[], analysed_at }
 Annotation  { id, kind: note|comment, lat, lng, author, text, replies[], resolved, created_at }
 ```
 
@@ -73,12 +79,24 @@ must stay the main source: it is the sponsor's track. Any other data API gets it
 Measurement came from. Do not add a provider without the user asking for it in chat, and
 never use a second provider for a field Locatan already returns.
 
+**The users are a provider too.** A member of the project team (someone using the app) can enter a value for any field: one Locatan
+leaves empty (`absent`, `failed`, `out_of_coverage`, or a field Locatan never has), or one the
+team knows better (for example after the site visit). It is stored in `Project.team_values`, never
+written over the Locatan data. When checks and the report run, a team value becomes a
+`Measurement` with `provider: "team"`, `status: "ok"`, `source: "Entered by <author>"`,
+`dataset_vintage: <entered_at date>`, `confidence: null`, `notes: <note>`, and `replaces` set to
+the Locatan Measurement it stands in for (null if there was none). Removing the team value brings
+the Locatan value back. Fields Locatan never returns use keys prefixed `team.` (list in
+`docs/REPORT_SPEC.md`); every other key must be a real Locatan key.
+
 ## API
 
 ```
 POST /api/projects                  {name, polygon}      -> Project
 GET  /api/projects/{id}                                  -> Project
 PUT  /api/projects/{id}             {rules?, team_sections?, name?, preset?}
+PUT  /api/projects/{id}/values/{key}  {value, unit?, author, note?}   -> Project (re-runs checks, no refetch)
+DELETE /api/projects/{id}/values/{key}                     -> Project (back to the Locatan value)
 POST /api/projects/{id}/analyse                          -> Project (fetch + checks + report)
 POST /api/projects/{id}/annotations ; PUT/DELETE /api/projects/{id}/annotations/{aid}
 GET  /api/geocode?q=                address search for the map (proxies Locatan geocode)
@@ -107,13 +125,18 @@ Frontend routes: `/` (new plot), `/p/:id` (workspace), `/p/:id/report` (document
 
 1. **No number without a citation.** Every figure shown in the UI or report comes from a
    `Measurement` and renders with its source, unit, vintage and confidence reachable in one click.
+   A team-entered figure cites its author and date, and is always visibly marked as team-entered;
+   if it replaced a Locatan value, the Locatan value stays reachable in the same popover.
 2. **The LLM never produces or alters numbers.** It receives the finished check list and
    measurements and writes prose only. Pass/fail is computed in `rules.py`. If the LLM call
    fails or times out (10 s), fall back to the template text in `report.py`. The app must work with no LLM.
-3. **Missing data is `unknown`, never a pass.** Any status other than `ok` gives `unknown`.
+3. **Missing data is `unknown`, never a pass, until the team fills it in.** Any status other than
+   `ok` gives `unknown`. Every unknown is shown as an open item the team can fill ("No data · Add
+   value"), not as an error. The app never guesses a value to fill a gap.
 4. **Never state or imply that building is legally allowed.** Do not use the word "buildable".
    Verdict wording is fixed: "Meets all criteria" / "Meets criteria with points to look at" /
-   "Deal-breaker failed" / "Not enough data". Planning and zoning are a team-filled section.
+   "Deal-breaker failed" / "Not enough data". Planning and zoning are team-filled, and a
+   team-entered planning class does not change this rule.
 5. **Secrets stay on the server.** Keys only in `backend/.env` (git-ignored). The browser never calls Locatan or Gemini.
 6. **Cache everything from Locatan** in SQLite keyed by (rounded lat/lng, field set). `DEMO_MODE=1`
    serves `fixtures/` with no network at all.
