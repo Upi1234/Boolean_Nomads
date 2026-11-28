@@ -1,0 +1,52 @@
+# --- Secrets and credentials (never commit) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+id_rsa*
+id_ed25519*
+secrets.*
+credentials.json
+service-account*.json
+*-credentials.json
+.netrc
+.npmrc
+.pypirc
+
+# --- Local data (may hold cached API responses and project data) ---
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+
+# --- Python ---
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# --- Node / frontend ---
+node_modules/
+dist/
+*.local
+*.tsbuildinfo
+
+# --- Logs ---
+*.log
+npm-debug.log*
+
+# --- Editor, tool and OS files ---
+.claude/settings.local.json
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
