@@ -99,7 +99,7 @@ export function Toolbar() {
   return (
     <div
       ref={ref}
-      className={`fixed z-50 left-[calc(50%+var(--map-left,0px)/2)] -translate-x-1/2 transition-[left] duration-200 ease-out motion-reduce:transition-none bottom-3 h-12 flex items-center p-2 rounded-[13px] gap-2 text-xs/4 ${FLOAT}`}
+      className={`fixed z-50 left-[calc(50%+var(--map-left,0px)/2)] -translate-x-1/2 transition-[left] duration-[220ms] ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none bottom-3 h-12 flex items-center p-2 rounded-[13px] gap-2 text-xs/4 ${FLOAT}`}
     >
       {/* Tool group */}
       <div role="toolbar" aria-label="Tools" className="flex items-center gap-2">

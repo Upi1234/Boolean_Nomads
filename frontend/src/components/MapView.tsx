@@ -3,9 +3,8 @@ import * as maplibregl from 'maplibre-gl'
 import type { StyleSpecification } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
-import { useApp } from '../store'
-import { plotById } from '../data/plots'
-import { mapHandle, START_ZOOM } from '../lib/mapHandle'
+import { leftInsetOf, useApp } from '../store'
+import { mapHandle, prefersReducedMotion, setLeftInset } from '../lib/mapHandle'
 import {
   SLOPE_COLORS,
   plot,
@@ -73,7 +72,6 @@ const style: StyleSpecification = {
 /** Demo-plot overlays, hidden while the analysis flow runs. */
 const DEMO_LAYERS = ['plot-line', 'slope-fill'] as const
 
-const FLY_MS = 1600
 /** The Catalonia outline shows only when zoomed out, to show where analysis is available. */
 const BOUNDARY_MAX_ZOOM = 9
 
@@ -172,9 +170,7 @@ export function MapView() {
   const zoneLabelRef = useRef<maplibregl.Marker | null>(null)
 
   const view = useApp((s) => s.view)
-  const leftOpen = useApp((s) => s.leftOpen)
-  const selectedPlot = useApp((s) => s.selectedPlot)
-  const plotFlyTick = useApp((s) => s.plotFlyTick)
+  const leftInset = useApp(leftInsetOf)
   const coverage = useApp((s) => s.coverage)
   const searchSources = useApp((s) => s.searchSources)
   const restoreView = useApp((s) => s.restoreView)
@@ -295,17 +291,17 @@ export function MapView() {
     zoneLabelRef.current?.getElement().classList.toggle('hidden', analysing)
   }, [map, ready, view, coverage, analysing])
 
-  // The left rail + panel and the Dashboard change the map's size: re-measure the canvas.
+  // The map stays full width under the left column; the column's width is the map's left
+  // padding, eased with the column's slide (no canvas resize, so nothing jumps). Declared after
+  // the tab-switch jump above so a restored view keeps its centre. Tab switches and the first
+  // paint apply it instantly.
+  const insetTab = useRef<string | null>(null)
   useEffect(() => {
-    map?.resize()
-  }, [map, leftOpen, activeTabId])
-
-  // Fly to a plot when its row is clicked (only plots with geometry).
-  useEffect(() => {
-    if (!map || plotFlyTick === 0) return
-    const bounds = plotById(selectedPlot)?.bounds
-    if (bounds) map.fitBounds(bounds, { padding: 120, maxZoom: START_ZOOM, duration: FLY_MS })
-  }, [map, selectedPlot, plotFlyTick])
+    if (!map) return
+    const tabChanged = insetTab.current !== activeTabId
+    insetTab.current = activeTabId
+    setLeftInset(map, leftInset, tabChanged || prefersReducedMotion() ? 'instant' : 'animate')
+  }, [map, leftInset, activeTabId])
 
   // maplibre-gl.css forces `position: relative` on the map container (and, being
   // unlayered, beats Tailwind utilities), so positioning lives on a wrapper.

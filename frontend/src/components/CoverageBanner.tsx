@@ -8,7 +8,7 @@ export function CoverageBanner() {
   return (
     <div
       role="status"
-      className={`[font-synthesis:none] fixed z-30 top-[18px] left-[calc(50%+var(--map-left,0px)/2)] -translate-x-1/2 transition-[left] duration-200 ease-out motion-reduce:transition-none flex items-center h-9 px-3 gap-2 rounded-[13px] antialiased text-ui-fg text-xs/4 whitespace-nowrap ${FLOAT}`}
+      className={`[font-synthesis:none] fixed z-30 top-[18px] left-[calc(50%+var(--map-left,0px)/2)] -translate-x-1/2 transition-[left] duration-[220ms] ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none flex items-center h-9 px-3 gap-2 rounded-[13px] antialiased text-ui-fg text-xs/4 whitespace-nowrap ${FLOAT}`}
     >
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className="shrink-0">
         <circle cx="12" cy="12" r="8" stroke="var(--ui-icon)" strokeWidth="1.5" />

@@ -160,3 +160,29 @@ body {
     animation: none;
   }
 }
+
+/* ---------- Left column slide (220 ms, same curve as the map padding ease in lib/mapHandle) ---------- */
+
+/* The map stays full width under the column: its bottom-left controls (scale, credits) move
+   out from under it with the same timing. --map-left is set in App.tsx. */
+.maplibregl-ctrl-bottom-left {
+  transform: translateX(var(--map-left, 0px));
+  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Spinner for "Generating…" rows. */
+@keyframes sv-spin {
+  to { transform: rotate(360deg); }
+}
+.sv-spin {
+  animation: sv-spin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .maplibregl-ctrl-bottom-left {
+    transition: none;
+  }
+  .sv-spin {
+    animation-duration: 2.4s;
+  }
+}

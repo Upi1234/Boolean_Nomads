@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
+import { create } from 'zustand'
 import { area, bbox } from '@turf/turf'
 import { useApp } from '../store'
 import { formatArea } from '../data/analysis'
@@ -9,10 +10,19 @@ import { InlineName } from './InlineName'
 import { SearchButton } from './SearchBox'
 import { FLOAT, MOD, Menu, Tooltip, useDismiss } from './ui'
 
+/** Bumped by "Rename project" in the column's ⋯ menu; reset right after so a header that
+ *  mounts later (card ↔ column) doesn't start editing on mount. */
+const useRenameTick = create<number>(() => 0)
+export function startProjectRename() {
+  useRenameTick.setState(1)
+  setTimeout(() => useRenameTick.setState(0), 0)
+}
+
 /** Location line + dropdown of the project's plots (one plot per project for now). */
 function PlotMenu() {
   const project = useApp((s) => s.projects[s.activeTabId])
   const startDrawing = useApp((s) => s.startDrawing)
+  const saved = useApp((s) => s.analysis.plotId !== null)
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const close = useCallback(() => setOpen(false), [])
@@ -23,7 +33,8 @@ function PlotMenu() {
 
   const drawAnother = () => {
     close()
-    if (plot && !window.confirm('Replace the current plot? Its analysis will be cleared.')) return
+    // Plots with a report stay in the left column; only an unsaved drawing is lost.
+    if (plot && !saved && !window.confirm('Replace the current plot? It has no report yet and will be cleared.')) return
     startDrawing()
   }
 
@@ -75,6 +86,7 @@ export function ProjectHeader({ variant }: { variant: 'card' | 'column' }) {
   const renameProject = useApp((s) => s.renameProject)
   const leftOpen = useApp((s) => s.leftOpen)
   const toggleLeft = useApp((s) => s.toggleLeft)
+  const renameTick = useRenameTick()
   if (!project) return null
 
   const label = leftOpen ? 'Hide panel' : 'Show panel'
@@ -83,7 +95,7 @@ export function ProjectHeader({ variant }: { variant: 'card' | 'column' }) {
       <LogoIcon size={20} color="var(--ui-fg-muted)" />
       <div className="flex flex-col grow min-w-0 gap-0.5">
         <div className="flex min-w-0 font-medium text-ui-fg text-[14px]/5 tracking-[-0.005em]">
-          <InlineName value={project.name} onRename={(name) => renameProject(project.id, name)} />
+          <InlineName value={project.name} onRename={(name) => renameProject(project.id, name)} editTick={renameTick} />
         </div>
         <PlotMenu />
       </div>

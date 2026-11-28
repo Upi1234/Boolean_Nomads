@@ -3,14 +3,14 @@ import { isTyping, useApp } from '../../store'
 import { DefinePlotCard } from './DefinePlotCard'
 import { StartAnalysisCard } from './StartAnalysisCard'
 import { ConfigurePanel } from './ConfigurePanel'
-import { ReportPanel } from './ReportPanel'
 import { DetailPanel } from './DetailPanel'
 
 /** One card resolves every ~700 ms (mock data); results open a beat after the last. */
 const RESOLVE_MS = 700
 const RESULTS_DELAY_MS = 500
 
-/** Panels for the analysis stages (start card + four boards). Map-side pieces live in MapView. */
+/** Panels for the analysis stages (start card + boards). The report itself (generating and
+ *  results) lives in the left column's Reports view; map-side pieces live in MapView. */
 export function AnalysisFlow() {
   const stage = useApp((s) => s.analysis.stage)
   const resolved = useApp((s) => s.analysis.resolved)
@@ -18,9 +18,9 @@ export function AnalysisFlow() {
 
   useEffect(() => {
     if (stage !== 'generating') return
-    const { resolveNext, showResults } = useApp.getState()
+    const { resolveNext, finishReport } = useApp.getState()
     if (resolved >= total) {
-      const t = setTimeout(showResults, RESULTS_DELAY_MS)
+      const t = setTimeout(finishReport, RESULTS_DELAY_MS)
       return () => clearTimeout(t)
     }
     const t = setTimeout(resolveNext, RESOLVE_MS)
@@ -54,19 +54,9 @@ function StagePanel({ stage }: { stage: ReturnType<typeof useApp.getState>['anal
       return <DefinePlotCard />
     case 'configure':
       return <ConfigurePanel />
-    case 'generating':
-      return <ReportPanel />
     case 'results':
-      return (
-        <>
-          <ReportPanel />
-          <DetailPanel />
-        </>
-      )
+      return <DetailPanel />
     default:
       return null
   }
 }
-
-/** Stages where the Land report replaces the top-left bar and the sidebar. */
-export const isReportStage = (stage: ReturnType<typeof useApp.getState>['analysis']['stage']) => stage === 'generating' || stage === 'results'

@@ -3,22 +3,21 @@ import { DASHBOARD, useApp } from './store'
 import { MapView } from './components/MapView'
 import { TopLeftBar } from './components/TopLeftBar'
 import { TopRightBar } from './components/TopRightBar'
-import { LeftPanel, LEFT_PANEL_W } from './components/LeftPanel'
+import { LeftPanel } from './components/LeftPanel'
 import { Toolbar } from './components/Toolbar'
 import { HelpButton } from './components/HelpButton'
 import { SearchPanel } from './components/SearchBox'
 import { CoverageBanner } from './components/CoverageBanner'
-import { AnalysisFlow, isReportStage } from './components/analysis/AnalysisFlow'
+import { AnalysisFlow } from './components/analysis/AnalysisFlow'
 import { TabBar, TAB_BAR_H } from './components/TabBar'
 import { Dashboard } from './components/Dashboard'
 import { useHashRoute } from './lib/route'
-import { mapHandle } from './lib/mapHandle'
+import { LEFT_PANEL_W } from './lib/mapHandle'
 
 export default function App() {
   const onDashboard = useApp((s) => s.activeTabId === DASHBOARD)
-  // The Land report (analysis stages 3–4) takes the left edge: no left column or project card then.
-  const reportOpen = useApp((s) => isReportStage(s.analysis.stage))
-  const leftOpen = useApp((s) => s.leftOpen) && !reportOpen && !onDashboard
+  // One left column: map contents and the reports both live in it.
+  const leftOpen = useApp((s) => s.leftOpen) && !onDashboard
   const mapLeft = leftOpen ? LEFT_PANEL_W : 0
 
   useHashRoute()
@@ -46,15 +45,10 @@ export default function App() {
         className="fixed inset-x-0 bottom-0 z-0 [transform:translateZ(0)]"
         style={{ top: TAB_BAR_H, '--map-left': `${mapLeft}px` } as CSSProperties}
       >
-        {/* Full-size map; starts after the left column when it is open, sliding with it.
-            Kept alive (hidden) on the Dashboard so switching back is instant. */}
-        <main
-          className={`fixed inset-y-0 right-0 bg-[#E5E7EB] transition-[left] duration-200 ease-out motion-reduce:transition-none ${onDashboard ? 'invisible' : ''}`}
-          style={{ left: mapLeft }}
-          onTransitionEnd={(e) => {
-            if (e.target === e.currentTarget) mapHandle.current?.resize()
-          }}
-        >
+        {/* Full-size map, always full width: the open column covers its left edge and the map's
+            left padding keeps the view centred beside it (MapView). Kept alive (hidden) on the
+            Dashboard so switching back is instant. */}
+        <main className={`fixed inset-0 bg-[#E5E7EB] ${onDashboard ? 'invisible' : ''}`}>
           <MapView />
         </main>
 
@@ -62,9 +56,9 @@ export default function App() {
           <Dashboard />
         ) : (
           <>
-            {!reportOpen && <LeftPanel open={leftOpen} />}
+            <LeftPanel open={leftOpen} />
             {/* The floating project card becomes the column's header while the column is open. */}
-            {!reportOpen && !leftOpen && <TopLeftBar />}
+            {!leftOpen && <TopLeftBar />}
 
             <SearchPanel />
             <CoverageBanner />

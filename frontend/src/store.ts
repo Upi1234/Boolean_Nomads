@@ -5,7 +5,8 @@ import type { Feature, Polygon } from 'geojson'
 import type { Place, SearchSource } from './lib/geocode'
 import { isInCatalonia } from './lib/regions'
 import { START_CENTER } from './data/plot'
-import { START_ZOOM, flyToPlace } from './lib/mapHandle'
+import { LEFT_PANEL_W, START_ZOOM, flyToPlace, mapHandle } from './lib/mapHandle'
+import { area as turfArea, bbox } from '@turf/turf'
 import {
   ANALYSIS_ORDER,
   DEFAULT_SELECTED,
@@ -85,6 +86,43 @@ export interface Analysis {
   /** The selected result's map layer is shown ("Show layer" toggles it). */
   layerVisible: boolean
   starred: CharacteristicId[]
+  /** The saved plot this analysis runs on (null: a newly drawn plot, not saved yet). */
+  plotId: string | null
+  /** The report being generated or shown. */
+  reportId: string | null
+}
+
+/** A plot that has had a report: listed in the left column's "Map contents". */
+export interface SavedPlot {
+  id: string
+  name: string
+  vertices: LngLat[]
+  area: number
+  /** Verdict of its latest finished report. */
+  verdict: VerdictLevel | null
+  createdAt: number
+}
+
+/** One run of the analysis on a plot. */
+export interface Report {
+  id: string
+  plotId: string
+  /** Snapshot of the plot name when the report ran (renaming the plot updates it). */
+  plotName: string
+  vertices: LngLat[]
+  queue: CharacteristicId[]
+  startedAt: number
+  status: 'generating' | 'done'
+}
+
+/** Left column views: "Map contents" (plots) or "Reports". */
+export type LeftView = 'contents' | 'reports'
+
+export interface LeftColumn {
+  open: boolean
+  view: LeftView
+  /** Report opened in the Reports view; null shows the list of reports. */
+  reportId: string | null
 }
 
 const freshAnalysis = (): Analysis => ({
@@ -100,6 +138,8 @@ const freshAnalysis = (): Analysis => ({
   selectedResultId: null,
   layerVisible: false,
   starred: [],
+  plotId: null,
+  reportId: null,
 })
 
 /** The signed-in user (rendered with the "A" avatar). */
@@ -138,6 +178,10 @@ export interface Project {
   location: string | null
   coverage: Coverage
   tool: ToolId
+  plots: SavedPlot[]
+  reports: Report[]
+  /** Left column state, kept per project tab. */
+  left: LeftColumn
 }
 
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
@@ -175,9 +219,61 @@ function makeProject(name: string, init: Partial<Project> = {}): Project {
     location: null,
     coverage: isInCatalonia(...START_CENTER) ? 'full' : 'none',
     tool: 'select',
+    plots: [],
+    reports: [],
+    left: { open: false, view: 'contents', reportId: null },
     ...init,
   }
 }
+
+/** Fills fields added after a project was saved to localStorage. A report finished before
+ *  plots and reports were kept as lists becomes the project's first plot and report. */
+function normalize(p: Project): Project {
+  const analysis: Analysis = { ...freshAnalysis(), ...p.analysis }
+  const left: LeftColumn = p.left ?? { open: false, view: 'contents', reportId: null }
+  if (p.reports) return { ...p, analysis, plots: p.plots ?? [], left }
+  const done = analysis.queue.length > 0 && analysis.resolved >= analysis.queue.length && analysis.vertices.length >= 3
+  if (!done) return { ...p, analysis, plots: [], reports: [], left }
+  const poly = plotPolygon(analysis.vertices)
+  const plotId = newId()
+  const plot: SavedPlot = {
+    id: plotId,
+    name: nextPlotName([], p.location),
+    vertices: analysis.vertices,
+    area: poly ? turfArea(poly) : 0,
+    verdict: verdictLevel(analysis.queue),
+    createdAt: p.updatedAt,
+  }
+  const report: Report = {
+    id: newId(),
+    plotId,
+    plotName: plot.name,
+    vertices: analysis.vertices,
+    queue: analysis.queue,
+    startedAt: analysis.startedAt ?? p.updatedAt,
+    status: 'done',
+  }
+  return {
+    ...p,
+    plots: [plot],
+    reports: [report],
+    left,
+    analysis: { ...analysis, stage: analysis.stage === 'generating' ? 'results' : analysis.stage, plotId, reportId: report.id },
+  }
+}
+
+/** Left padding the map needs for the column (0 while closed or on the Dashboard). */
+export const leftInsetOf = (s: { leftOpen: boolean; activeTabId: string }) =>
+  s.leftOpen && s.activeTabId !== DASHBOARD ? LEFT_PANEL_W : 0
+
+/** "Plot 03 · Vallvidrera": numbered within the project, plus the place when known. */
+function nextPlotName(plots: SavedPlot[], location: string | null) {
+  const n = String(plots.length + 1).padStart(2, '0')
+  return location ? `Plot ${n} · ${location}` : `Plot ${n}`
+}
+
+/** Latest report first. */
+export const byNewest = (a: Report, b: Report) => b.startedAt - a.startedAt
 
 /** First visit: one project on the demo plot, so the app opens as before. */
 const SEED = makeProject('Plot 08 · Vallvidrera', {
@@ -198,6 +294,11 @@ function workspaceOf(p: Project) {
     tool: (p.tool as string) === 'analyse' ? 'draw' : p.tool,
     mapCenter: p.mapView.center,
     mapZoom: p.mapView.zoom,
+    plots: p.plots,
+    reports: p.reports,
+    leftOpen: p.left.open,
+    leftView: p.left.view,
+    selectedReportId: p.left.reportId,
     // A fresh object, so MapView jumps even when two projects share a view.
     restoreView: { ...p.mapView },
   }
@@ -208,7 +309,8 @@ function saveActive(s: AppState): Partial<AppState> {
   const p = s.projects[s.activeTabId]
   if (!p) return {}
   const a = s.analysis
-  const contentChanged = a !== p.analysis || s.searchResult !== p.pins.search || s.messages !== p.pins.messages
+  const contentChanged =
+    a !== p.analysis || s.searchResult !== p.pins.search || s.messages !== p.pins.messages || s.plots !== p.plots || s.reports !== p.reports
   const reported = a.queue.length > 0 && a.resolved >= a.queue.length
   const next: Project = {
     ...p,
@@ -221,6 +323,9 @@ function saveActive(s: AppState): Partial<AppState> {
     location: s.searchResult?.name ?? p.location,
     coverage: s.coverage,
     tool: s.tool,
+    plots: s.plots,
+    reports: s.reports,
+    left: { open: s.leftOpen, view: s.leftView, reportId: s.selectedReportId },
   }
   return { projects: { ...s.projects, [p.id]: next } }
 }
@@ -258,15 +363,18 @@ interface AppState {
   /** Set on tab switch; MapView jumps here. */
   restoreView: MapViewState | null
 
-  /** Left rail + panel docked open. */
+  /** Left column open (per project tab). */
   leftOpen: boolean
+  leftView: LeftView
+  selectedReportId: string | null
+  /** The active project's saved plots and reports (live copies, saved like the rest). */
+  plots: SavedPlot[]
+  reports: Report[]
   tool: ToolId
   toolModes: ToolModes
   view: View
-  /** Selected plot row in the left panel. */
+  /** Selected plot row in the left column (a SavedPlot id). */
   selectedPlot: string
-  /** Bumped on every plot click, so MapView re-flies even to the same plot. */
-  plotFlyTick: number
   commentOpen: boolean
   resolved: boolean
   messages: ThreadMessage[]
@@ -302,10 +410,19 @@ interface AppState {
 
   setLeftOpen: (open: boolean) => void
   toggleLeft: () => void
+  setLeftView: (view: LeftView) => void
+  /** Opens a report in the Reports view (null: back to the list of reports). */
+  openReport: (id: string | null) => void
+  /** Header refresh: runs the latest report again on its plot. */
+  rerunLastReport: () => void
+  /** Selects a saved plot, shows its latest report on the map and flies to it. */
+  selectSavedPlot: (id: string) => void
+  zoomToPlot: (id: string) => void
+  renamePlot: (id: string, name: string) => void
+  deletePlot: (id: string) => void
   setTool: (id: ToolId) => void
   setToolMode: <K extends keyof ToolModes>(tool: K, mode: ToolModes[K]) => void
   setView: (v: View) => void
-  selectPlot: (id: string) => void
   closeComment: () => void
   toggleResolved: () => void
   sendMessage: (body: string, attachment?: ThreadMessage['attachment']) => void
@@ -333,7 +450,8 @@ interface AppState {
   setIntent: (id: IntentId) => void
   generateReport: () => void
   resolveNext: () => void
-  showResults: () => void
+  /** Last characteristic resolved: report done, plot saved to the list. */
+  finishReport: () => void
   backToConfigure: () => void
   selectResult: (id: CharacteristicId | null) => void
   toggleResultLayer: () => void
@@ -388,7 +506,6 @@ export const useApp = create<AppState>()(
             projects: { ...s2.projects, [p.id]: p },
             openTabIds: [...s2.openTabIds, p.id],
             activeTabId: p.id,
-            leftOpen: false,
             searchOpen: false,
             ...workspaceOf(p),
           }))
@@ -445,11 +562,9 @@ export const useApp = create<AppState>()(
 
         /* ---------- Workspace ---------- */
 
-        leftOpen: false,
         toolModes: { select: 'select', draw: 'polygon', measure: 'distance' },
         view: 'satellite',
-        selectedPlot: 'plot-08',
-        plotFlyTick: 0,
+        selectedPlot: '',
         activity: [
           { id: '1', dot: '#2E9E5B', subject: 'Marta', text: ' added 6 site photos' },
           { id: '2', dot: '#1F2328', subject: 'Option B', text: ' · cut 180 m³ · fill 60 m³' },
@@ -466,6 +581,83 @@ export const useApp = create<AppState>()(
 
         setLeftOpen: (leftOpen) => set({ leftOpen }),
         toggleLeft: () => set((s) => ({ leftOpen: !s.leftOpen })),
+        setLeftView: (leftView) => set({ leftView }),
+
+        openReport: (id) => {
+          const s = get()
+          const r = id ? s.reports.find((x) => x.id === id) : null
+          if (!r) return set({ leftView: 'reports', selectedReportId: null })
+          set({ leftOpen: true, leftView: 'reports', selectedReportId: r.id, selectedPlot: r.plotId })
+          // A finished report becomes what the map and the detail panel show.
+          if (r.status === 'done' && s.analysis.stage !== 'generating') {
+            set((s2) => ({
+              analysis: {
+                ...s2.analysis,
+                stage: 'results',
+                vertices: r.vertices,
+                closed: true,
+                queue: r.queue,
+                selected: r.queue,
+                resolved: r.queue.length,
+                startedAt: r.startedAt,
+                plotId: r.plotId,
+                reportId: r.id,
+                selectedResultId: null,
+                layerVisible: false,
+              },
+            }))
+          }
+        },
+
+        rerunLastReport: () => {
+          const s = get()
+          const r = [...s.reports].sort(byNewest)[0]
+          if (!r || s.analysis.stage === 'generating') return
+          set((s2) => ({ analysis: { ...s2.analysis, vertices: r.vertices, closed: true, plotId: r.plotId, selected: r.queue } }))
+          get().generateReport()
+        },
+
+        selectSavedPlot: (id) => {
+          const s = get()
+          const latest = s.reports.filter((r) => r.plotId === id && r.status === 'done').sort(byNewest)[0]
+          set({ selectedPlot: id })
+          const busy = s.analysis.stage === 'generating' || s.analysis.stage === 'drawing' || s.analysis.stage === 'configure'
+          if (latest && !busy) {
+            // Shows the plot's latest report on the map, but stays on the plot list.
+            const { leftView, selectedReportId } = s
+            get().openReport(latest.id)
+            set({ leftView, selectedReportId })
+          }
+          get().zoomToPlot(id)
+        },
+
+        zoomToPlot: (id) => {
+          const p = get().plots.find((x) => x.id === id)
+          const poly = p && plotPolygon(p.vertices)
+          if (poly) mapHandle.current?.fitBounds(bbox(poly) as [number, number, number, number], { padding: 120, maxZoom: 19, duration: 900 })
+        },
+
+        renamePlot: (id, name) => {
+          const trimmed = name.trim()
+          if (!trimmed) return
+          set((s) => ({
+            plots: s.plots.map((p) => (p.id === id ? { ...p, name: trimmed } : p)),
+            reports: s.reports.map((r) => (r.plotId === id ? { ...r, plotName: trimmed } : r)),
+          }))
+        },
+
+        deletePlot: (id) =>
+          set((s) => {
+            const gone = new Set(s.reports.filter((r) => r.plotId === id).map((r) => r.id))
+            const onThisPlot = s.analysis.plotId === id
+            return {
+              plots: s.plots.filter((p) => p.id !== id),
+              reports: s.reports.filter((r) => r.plotId !== id),
+              selectedReportId: s.selectedReportId && gone.has(s.selectedReportId) ? null : s.selectedReportId,
+              selectedPlot: s.selectedPlot === id ? '' : s.selectedPlot,
+              ...(onThisPlot ? { tool: 'select' as ToolId, analysis: { ...freshAnalysis(), starred: s.analysis.starred } } : {}),
+            }
+          }),
 
         setTool: (tool) => {
           const a = get().analysis
@@ -488,8 +680,6 @@ export const useApp = create<AppState>()(
         },
 
         setView: (view) => set({ view }),
-
-        selectPlot: (id) => set((s) => ({ selectedPlot: id, plotFlyTick: s.plotFlyTick + 1 })),
 
         closeComment: () => set({ commentOpen: false }),
 
@@ -596,20 +786,65 @@ export const useApp = create<AppState>()(
 
         setIntent: (intent) => set((s) => ({ analysis: { ...s.analysis, intent } })),
 
+        // Opens the left column on the Reports view, in the generating state.
         generateReport: () =>
           set((s) => {
-            const queue = ANALYSIS_ORDER.filter((id) => s.analysis.selected.includes(id))
-            if (!queue.length) return {}
+            const a = s.analysis
+            const queue = ANALYSIS_ORDER.filter((id) => a.selected.includes(id))
+            if (!queue.length || a.vertices.length < 3) return {}
+            const saved = a.plotId ? s.plots.find((p) => p.id === a.plotId) : undefined
+            const plotId = saved?.id ?? newId()
+            const location = s.searchResult?.name ?? s.projects[s.activeTabId]?.location ?? null
+            const report: Report = {
+              id: newId(),
+              plotId,
+              plotName: saved?.name ?? nextPlotName(s.plots, location),
+              vertices: a.vertices,
+              queue,
+              startedAt: Date.now(),
+              status: 'generating',
+            }
             return {
-              leftOpen: false,
-              analysis: { ...s.analysis, stage: 'generating', queue, resolved: 0, startedAt: Date.now(), selectedResultId: null, layerVisible: false },
+              leftOpen: true,
+              leftView: 'reports',
+              selectedReportId: report.id,
+              selectedPlot: plotId,
+              reports: [...s.reports, report],
+              analysis: {
+                ...a,
+                stage: 'generating',
+                queue,
+                resolved: 0,
+                startedAt: report.startedAt,
+                selectedResultId: null,
+                layerVisible: false,
+                plotId,
+                reportId: report.id,
+              },
             }
           }),
 
         resolveNext: () =>
           set((s) => ({ analysis: { ...s.analysis, resolved: Math.min(s.analysis.queue.length, s.analysis.resolved + 1) } })),
 
-        showResults: () => set((s) => ({ analysis: { ...s.analysis, stage: 'results' } })),
+        finishReport: () =>
+          set((s) => {
+            const a = s.analysis
+            const r = s.reports.find((x) => x.id === a.reportId)
+            if (!r) return { analysis: { ...a, stage: 'results' } }
+            const verdict = verdictLevel(r.queue)
+            const poly = plotPolygon(r.vertices)
+            const m2 = poly ? turfArea(poly) : 0
+            const existing = s.plots.find((p) => p.id === r.plotId)
+            const plot: SavedPlot = existing
+              ? { ...existing, vertices: r.vertices, area: m2, verdict }
+              : { id: r.plotId, name: r.plotName, vertices: r.vertices, area: m2, verdict, createdAt: Date.now() }
+            return {
+              analysis: { ...a, stage: 'results' },
+              reports: s.reports.map((x) => (x.id === r.id ? { ...x, status: 'done' as const } : x)),
+              plots: existing ? s.plots.map((p) => (p.id === plot.id ? plot : p)) : [...s.plots, plot],
+            }
+          }),
 
         backToConfigure: () =>
           set((s) => ({ analysis: { ...s.analysis, stage: 'configure', configStep: 'what', selectedResultId: null, layerVisible: false } })),
@@ -625,12 +860,29 @@ export const useApp = create<AppState>()(
             return { analysis: { ...s.analysis, starred: st.includes(id) ? st.filter((x) => x !== id) : [...st, id] } }
           }),
 
-        // Keeps the plot, so Draw plot re-opens the configure step.
+        // Keeps the plot, so Draw plot re-opens the configure step. Leaving mid-generation
+        // cancels that report.
         exitAnalysis: () =>
-          set((s) => ({
-            tool: 'select',
-            analysis: { ...s.analysis, stage: null, selectedResultId: null, layerVisible: false, closed: s.analysis.vertices.length >= 3 },
-          })),
+          set((s) => {
+            const cancelled = s.analysis.stage === 'generating' ? s.analysis.reportId : null
+            return {
+              tool: 'select',
+              analysis: {
+                ...s.analysis,
+                stage: null,
+                selectedResultId: null,
+                layerVisible: false,
+                closed: s.analysis.vertices.length >= 3,
+                reportId: cancelled ? null : s.analysis.reportId,
+              },
+              ...(cancelled
+                ? {
+                    reports: s.reports.filter((r) => r.id !== cancelled),
+                    selectedReportId: s.selectedReportId === cancelled ? null : s.selectedReportId,
+                  }
+                : {}),
+            }
+          }),
 
         clearRecentSearches: () => {
           saveRecents([])
@@ -645,8 +897,9 @@ export const useApp = create<AppState>()(
       // Restores the tabs and loads the active project's map state into the live fields.
       merge: (persisted, current) => {
         const p = persisted as Partial<Persisted> | undefined
-        const projects = p?.projects
-        if (!projects || !Object.keys(projects).length) return current
+        const raw = p?.projects
+        if (!raw || !Object.keys(raw).length) return current
+        const projects = Object.fromEntries(Object.entries(raw).map(([id, pr]) => [id, normalize(pr)]))
         const active = p.activeTabId && projects[p.activeTabId] ? p.activeTabId : DASHBOARD
         const openTabIds = (p.openTabIds ?? []).filter((id) => projects[id])
         if (active !== DASHBOARD && !openTabIds.includes(active)) openTabIds.push(active)
@@ -667,7 +920,12 @@ useApp.subscribe((s, prev) => {
     s.resolved !== prev.resolved ||
     s.coverage !== prev.coverage ||
     s.tool !== prev.tool ||
-    s.mapCenter !== prev.mapCenter
+    s.mapCenter !== prev.mapCenter ||
+    s.plots !== prev.plots ||
+    s.reports !== prev.reports ||
+    s.leftOpen !== prev.leftOpen ||
+    s.leftView !== prev.leftView ||
+    s.selectedReportId !== prev.selectedReportId
   ) {
     useApp.setState(saveActive(s))
   }

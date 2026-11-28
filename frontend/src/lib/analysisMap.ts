@@ -5,7 +5,8 @@ import type { Feature, Geometry } from 'geojson'
 
 type PaddingOptions = { top: number; bottom: number; left: number; right: number }
 import { bbox, featureCollection, lineString } from '@turf/turf'
-import { DASHBOARD, useApp, type Analysis } from '../store'
+import { DASHBOARD, leftInsetOf, useApp, type Analysis } from '../store'
+import { setLeftInset } from './mapHandle'
 import { formatArea, formatLength, plotPolygon, plotStats, resultLayer, type LngLat } from '../data/analysis'
 
 /* MapLibre side of the analysis flow: drawing, plot outline, result layers, camera. */
@@ -17,9 +18,9 @@ const INK = '#1A1A1A'
 const CLOSE_PX = 12
 const FIT_MS = 900
 
-/** Panel sizes from the Paper boards (all panels sit 12px from the edges). */
+/** Panel sizes from the Paper boards (all panels sit 12px from the edges). The left column is
+ *  not counted here: it is the map's own left padding (setLeftInset), which fits add to. */
 const CONFIGURE_W = 640
-const REPORT_W = 400
 const DETAIL_W = 340
 const EDGE = 12
 const GAP = 80
@@ -121,9 +122,9 @@ function stagePadding(a: Analysis): PaddingOptions | null {
     case 'configure':
       return { top: 120, bottom: 140, left: GAP, right: EDGE + CONFIGURE_W + GAP }
     case 'generating':
-      return { top: 180, bottom: 180, left: EDGE + REPORT_W + GAP, right: GAP }
+      return { top: 180, bottom: 180, left: GAP, right: GAP }
     case 'results':
-      return { top: 180, bottom: 220, left: EDGE + REPORT_W + GAP, right: a.selectedResultId ? EDGE + DETAIL_W + GAP : GAP }
+      return { top: 180, bottom: 220, left: GAP, right: a.selectedResultId ? EDGE + DETAIL_W + GAP : GAP }
     default:
       return null
   }
@@ -131,7 +132,8 @@ function stagePadding(a: Analysis): PaddingOptions | null {
 
 /** Shrinks padding that wouldn't leave room for the plot (small windows). */
 function fitPadding(map: maplibregl.Map, p: PaddingOptions): PaddingOptions {
-  const { clientWidth: w, clientHeight: h } = map.getContainer()
+  const { clientWidth, clientHeight: h } = map.getContainer()
+  const w = clientWidth - (map.getPadding().left ?? 0)
   const kx = Math.min(1, (w - 160) / (p.left + p.right))
   const ky = Math.min(1, (h - 160) / (p.top + p.bottom))
   return { left: p.left * kx, right: p.right * kx, top: p.top * ky, bottom: p.bottom * ky }
@@ -218,8 +220,12 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
 
       // Frame the plot beside the open panels whenever the layout changes.
       const padding = stagePadding(a)
-      const fitKey = `${a.stage}|${a.stage === 'results' ? !!a.selectedResultId : ''}`
+      const fitKey = `${a.stage}|${a.reportId}|${a.stage === 'results' ? !!a.selectedResultId : ''}`
       if (padding && poly && fitKey !== lastFitKey && !restored) {
+        // The column may be opening in this same update (Generate report): take its padding
+        // now, without moving the view, so this fit frames the plot beside it and the column's
+        // own padding ease has nothing left to do.
+        setLeftInset(map, leftInsetOf(useApp.getState()), 'still')
         map.fitBounds(bbox(poly) as [number, number, number, number], { padding: fitPadding(map, padding), maxZoom: 19, duration: FIT_MS })
       }
       lastFitKey = fitKey

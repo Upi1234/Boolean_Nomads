@@ -2,7 +2,7 @@ import { useApp } from '../../store'
 import { RESULTS, charById } from '../../data/analysis'
 import { FLOAT } from '../ui'
 import { BubbleIcon, CharIcon, CloseIcon, InfoIcon, StarIcon } from './icons'
-import { StatusBadge } from './ReportPanel'
+import { StatusBadge } from './ReportsView'
 
 /** Board 4 · Detail panel for the selected characteristic (340px, right). */
 export function DetailPanel() {

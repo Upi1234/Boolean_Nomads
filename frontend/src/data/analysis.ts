@@ -186,9 +186,10 @@ export function verdict(ids: CharacteristicId[]) {
   const look = count('look')
   const flag = count('flag')
   const summary = `${good} good · ${look} to look at · ${flag} red flag${flag === 1 ? '' : 's'}`
-  if (flag) return { title: 'Not buildable', summary, tint: '#FBE3E3', dot: '#D64545' }
-  if (look) return { title: 'Buildable with conditions', summary, tint: '#FDF1CF', dot: '#E3A008' }
-  return { title: 'Buildable', summary, tint: '#DDF2E5', dot: '#2E9E5B' }
+  // Fixed verdict wording (CLAUDE.md hard rule 4): never say or imply building is allowed.
+  if (flag) return { title: 'Deal-breaker failed', summary, tint: '#FBE3E3', dot: '#D64545' }
+  if (look) return { title: 'Meets criteria with points to look at', summary, tint: '#FDF1CF', dot: '#E3A008' }
+  return { title: 'Meets all criteria', summary, tint: '#DDF2E5', dot: '#2E9E5B' }
 }
 
 /** Worst status among the results: drives the tab dot and the Dashboard chip. */

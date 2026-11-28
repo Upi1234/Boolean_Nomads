@@ -212,3 +212,31 @@ export function MoreIcon({ size = 16, color = INK, className }: IconProps) {
     </svg>
   )
 }
+
+/* ---------- Left column ---------- */
+
+export function ChevronRightIcon({ size = 16, color = INK, strokeWidth = SW, className }: IconProps) {
+  return (
+    <svg {...svg(size, className)}>
+      <path d="M9.5 6l6 6-6 6" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export function RefreshIcon({ size = 20, color = INK, strokeWidth = SW, className }: IconProps) {
+  return (
+    <svg {...svg(size, className)}>
+      <path d="M19.5 12a7.5 7.5 0 11-2.2-5.3M19.5 4.5v3.8h-3.8" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/** Small ring spinner (spins via .sv-spin). */
+export function SpinnerIcon({ size = 12, color = 'var(--ui-fg-muted)', className = '' }: IconProps) {
+  return (
+    <svg {...svg(size, `sv-spin ${className}`)}>
+      <circle cx="12" cy="12" r="9" fill="none" stroke="var(--ui-track)" strokeWidth="3" />
+      <path d="M12 3a9 9 0 019 9" fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  )
+}
