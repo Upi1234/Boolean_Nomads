@@ -3,7 +3,9 @@ import * as maplibregl from 'maplibre-gl'
 import type { StyleSpecification } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
-import { useApp } from '../store'
+import { basemapOf, is3d, isTyping, useApp } from '../store'
+import { plotById } from '../data/plots'
+import { mapHandle, START_ZOOM } from '../lib/mapHandle'
 import {
   START_CENTER,
   SLOPE_COLORS,
@@ -18,6 +20,8 @@ import {
 } from '../data/plot'
 import { CATALONIA, MAP_MAX_BOUNDS, MAP_MIN_ZOOM } from '../lib/regions'
 import { SOURCE_ATTRIBUTION, type SearchSource } from '../lib/geocode'
+import { useAnalysisMap } from '../lib/analysisMap'
+import { AnalysingOverlay } from './analysis/AnalysingOverlay'
 
 // MapLibre v6 looks for its worker next to its own module URL, which Vite's bundle
 // doesn't provide — without this, GeoJSON layers (plot, slope, zones) never render.
@@ -81,6 +85,7 @@ const style: StyleSpecification = {
 
 /** Map layer ids controlled by each store toggle. */
 const TOGGLED_LAYERS = {
+  plot: ['plot-line'],
   slope: ['slope-fill'],
   flood: ['flood-fill', 'flood-line'],
   constraints: ['protected-fill', 'protected-line'],
@@ -93,7 +98,7 @@ const BOUNDARY_MAX_ZOOM = 9
 
 function attributionControl(sources: SearchSource[]) {
   return new maplibregl.AttributionControl({
-    compact: false,
+    compact: true,
     customAttribution: sources.map((s) => SOURCE_ATTRIBUTION[s]),
   })
 }
@@ -114,12 +119,9 @@ function setRotation(map: maplibregl.Map, enabled: boolean) {
 
 /** Terrain is on only in 3D and while the "3D terrain" layer toggle is on. */
 function syncTerrain(map: maplibregl.Map) {
-  const { viewMode, layers } = useApp.getState()
-  map.setTerrain(viewMode === '3d' && layers.terrain ? TERRAIN : null)
+  const { view, layers } = useApp.getState()
+  map.setTerrain(is3d(view) && layers.terrain ? TERRAIN : null)
 }
-
-const isTyping = (t: EventTarget | null) =>
-  t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
 
 /** 8×8 diagonal red hatch for the protected-area fill. */
 function hatchImage() {
@@ -142,7 +144,8 @@ function labelEl(text: string, className: string) {
   return el
 }
 
-function addOverlays(map: maplibregl.Map) {
+/** Returns the demo plot's HTML labels, so layer toggles and the analysis flow can hide them. */
+function addOverlays(map: maplibregl.Map): { plotLabel: maplibregl.Marker; zoneLabel: maplibregl.Marker } {
   map.addImage('hatch', hatchImage(), { pixelRatio: 2 })
 
   map.addSource('slope', { type: 'geojson', data: slopeZones })
@@ -226,70 +229,13 @@ function addOverlays(map: maplibregl.Map) {
   })
 
   // HTML labels (no glyph server / API key needed); markers follow the terrain.
-  new maplibregl.Marker({ element: labelEl(plotAreaLabel, 'bg-[#2F6BFF] text-white'), anchor: 'bottom', offset: [0, -6] })
+  const plotLabel = new maplibregl.Marker({ element: labelEl(plotAreaLabel, 'bg-[#2F6BFF] text-white'), anchor: 'bottom', offset: [0, -6] })
     .setLngLat(plotLabelAnchor)
     .addTo(map)
-  new maplibregl.Marker({ element: labelEl('Flattest area', 'bg-white/90 text-[#1F2328]'), anchor: 'center' })
+  const zoneLabel = new maplibregl.Marker({ element: labelEl('Flattest area', 'bg-white/90 text-[#1F2328]'), anchor: 'center' })
     .setLngLat(bestZoneLabelAnchor)
     .addTo(map)
-}
-
-/* ---------- Map controls (zoom, 2D/3D, compass) ---------- */
-
-const ctrlBtn =
-  'flex items-center justify-center size-8 cursor-pointer text-[#1F2328] hover:bg-[#F2F3F5]'
-const ctrlShadow = 'shadow-[0px_2px_8px_#1F232829]'
-
-function MapControls({ map, bearing }: { map: maplibregl.Map | null; bearing: number }) {
-  const viewMode = useApp((s) => s.viewMode)
-  const toggleViewMode = useApp((s) => s.toggleViewMode)
-  const is3d = viewMode === '3d'
-
-  return (
-    <div className="absolute z-10 top-3 right-3 flex flex-col gap-2">
-      <div className={`flex flex-col rounded-lg overflow-hidden bg-white divide-y divide-[#E3E5E8] ${ctrlShadow}`}>
-        <button type="button" aria-label="Zoom in" className={ctrlBtn} onClick={() => map?.zoomIn()}>
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-            <path d="M7 2v10M2 7h10" />
-          </svg>
-        </button>
-        <button type="button" aria-label="Zoom out" className={ctrlBtn} onClick={() => map?.zoomOut()}>
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-            <path d="M2 7h10" />
-          </svg>
-        </button>
-      </div>
-
-      {/* Two-state view toggle: shows the current mode; dark = 3D active. */}
-      <button
-        type="button"
-        aria-pressed={is3d}
-        aria-label={is3d ? 'Switch to 2D view' : 'Switch to 3D view'}
-        title="Toggle 2D / 3D (3)"
-        onClick={toggleViewMode}
-        className={`size-8 rounded-lg text-xs/4 font-semibold cursor-pointer ${ctrlShadow} ${
-          is3d ? 'bg-[#1F2328] text-white' : 'bg-white text-[#1F2328] hover:bg-[#F2F3F5]'
-        }`}
-      >
-        {is3d ? '3D' : '2D'}
-      </button>
-
-      {is3d && (
-        <button
-          type="button"
-          aria-label="Reset bearing to north"
-          title="Reset north"
-          onClick={() => map?.easeTo({ bearing: 0, duration: 400 })}
-          className={`${ctrlBtn} rounded-lg bg-white ${ctrlShadow}`}
-        >
-          <svg width="16" height="16" viewBox="0 0 16 16" style={{ transform: `rotate(${-bearing}deg)` }}>
-            <path d="M8 1.5l3 6.5H5z" fill="#D64545" />
-            <path d="M8 14.5L5 8h6z" fill="#9CA3AF" />
-          </svg>
-        </button>
-      )}
-    </div>
-  )
+  return { plotLabel, zoneLabel }
 }
 
 /* ---------- MapView ---------- */
@@ -299,16 +245,24 @@ export function MapView() {
   const mapRef = useRef<maplibregl.Map | null>(null)
   const [map, setMap] = useState<maplibregl.Map | null>(null)
   const [ready, setReady] = useState(false)
-  const [bearing, setBearing] = useState(0)
+  const plotLabelRef = useRef<maplibregl.Marker | null>(null)
+  const zoneLabelRef = useRef<maplibregl.Marker | null>(null)
 
   const layers = useApp((s) => s.layers)
-  const basemap = useApp((s) => s.basemap)
-  const viewMode = useApp((s) => s.viewMode)
+  const view = useApp((s) => s.view)
+  const basemap = basemapOf(view)
+  const viewMode = is3d(view) ? '3d' : '2d'
   const slopeOpacity = useApp((s) => s.slopeOpacity)
-  const toggleViewMode = useApp((s) => s.toggleViewMode)
+  const leftOpen = useApp((s) => s.leftOpen)
+  const selectedPlot = useApp((s) => s.selectedPlot)
+  const plotFlyTick = useApp((s) => s.plotFlyTick)
   const coverage = useApp((s) => s.coverage)
   const searchPlace = useApp((s) => s.searchPlace)
   const searchSources = useApp((s) => s.searchSources)
+  // While the analysis flow runs, the demo plot's overlays give way to the drawn plot.
+  const analysing = useApp((s) => s.analysis.stage !== null)
+
+  useAnalysisMap(map, ready)
 
   // Create the map once. StrictMode runs mount → cleanup → mount in dev; the ref
   // guard plus remove() in cleanup ensure only one live map at a time.
@@ -322,7 +276,7 @@ export function MapView() {
       container: containerRef.current,
       style,
       center: START_CENTER,
-      zoom: 17.5,
+      zoom: START_ZOOM,
       minZoom: MAP_MIN_ZOOM,
       maxBounds: MAP_MAX_BOUNDS,
       pitch: 0,
@@ -332,11 +286,12 @@ export function MapView() {
       attributionControl: false,
     })
     mapRef.current = m
+    mapHandle.current = m
     setMap(m)
     setRotation(m, false)
 
     m.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left')
-    m.on('rotate', () => setBearing(m.getBearing()))
+    m.on('zoom', () => useApp.getState().setMapZoom(m.getZoom()))
     m.on('moveend', () => useApp.getState().setMapCenter(m.getCenter().toArray()))
 
     m.on('load', () => {
@@ -349,13 +304,18 @@ export function MapView() {
         'fog-ground-blend': 0.4,
         'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 12, 0],
       })
-      addOverlays(m)
+      const labels = addOverlays(m)
+      plotLabelRef.current = labels.plotLabel
+      zoneLabelRef.current = labels.zoneLabel
       setReady(true)
     })
 
     return () => {
       m.remove()
       mapRef.current = null
+      mapHandle.current = null
+      plotLabelRef.current = null
+      zoneLabelRef.current = null
       setMap(null)
       setReady(false)
     }
@@ -365,7 +325,10 @@ export function MapView() {
   useEffect(() => {
     if (!map) return
     const ctrl = attributionControl(searchSources)
-    map.addControl(ctrl, 'bottom-right')
+    // Bottom-left, beside the scale bar: bottom-right is taken by the Help button.
+    map.addControl(ctrl, 'bottom-left')
+    // Start collapsed to the (i) button so the credits don't run under the toolbar.
+    map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')
     return () => {
       map.removeControl(ctrl)
     }
@@ -403,12 +366,15 @@ export function MapView() {
     map.setLayoutProperty('labels-places', 'visibility', labels)
     // Analysis overlays exist only inside Catalonia; elsewhere they stay hidden.
     for (const [key, ids] of Object.entries(TOGGLED_LAYERS)) {
-      const visibility = vis(coverage === 'full' && layers[key as keyof typeof TOGGLED_LAYERS])
+      const visibility = vis(!analysing && coverage === 'full' && layers[key as keyof typeof TOGGLED_LAYERS])
       for (const id of ids) map.setLayoutProperty(id, 'visibility', visibility)
     }
+    map.setLayoutProperty('best-zone-line', 'visibility', vis(!analysing))
+    plotLabelRef.current?.getElement().classList.toggle('hidden', analysing || !layers.plot)
+    zoneLabelRef.current?.getElement().classList.toggle('hidden', analysing)
     // In 2D terrain stays off; the 2D transition removes it once its ease ends.
-    if (useApp.getState().viewMode === '3d') syncTerrain(map)
-  }, [map, ready, layers, basemap, coverage])
+    if (is3d(useApp.getState().view)) syncTerrain(map)
+  }, [map, ready, layers, basemap, coverage, analysing])
 
   // 2D ⇄ 3D transitions. Skipped on the first run: the map already starts in 2D.
   const prevMode = useRef(viewMode)
@@ -427,22 +393,35 @@ export function MapView() {
     map.easeTo({ pitch: 0, bearing: 0, duration: EASE_MS })
     map.once('moveend', () => {
       // The user may have switched back to 3D before the ease finished.
-      if (useApp.getState().viewMode !== '2d') return
+      if (is3d(useApp.getState().view)) return
       map.setTerrain(null)
       setRotation(map, false)
       map.setMaxPitch(0)
     })
   }, [map, ready, viewMode])
 
-  // "3" toggles 2D / 3D (ignored while typing).
+  // "3" toggles 3D ⇄ satellite (ignored while typing).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '3' || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return
-      toggleViewMode()
+      const { view, setView } = useApp.getState()
+      setView(is3d(view) ? 'satellite' : '3d')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [toggleViewMode])
+  }, [])
+
+  // The left rail + panel change the map's width: re-measure the canvas.
+  useEffect(() => {
+    map?.resize()
+  }, [map, leftOpen])
+
+  // Fly to a plot when its row is clicked (only plots with geometry).
+  useEffect(() => {
+    if (!map || plotFlyTick === 0) return
+    const bounds = plotById(selectedPlot)?.bounds
+    if (bounds) map.fitBounds(bounds, { padding: 120, maxZoom: START_ZOOM, duration: FLY_MS })
+  }, [map, selectedPlot, plotFlyTick])
 
   // Slope overlay opacity (store value is 0–100).
   useEffect(() => {
@@ -455,7 +434,7 @@ export function MapView() {
   return (
     <div className="absolute inset-0">
       <div ref={containerRef} className="h-full w-full" />
-      <MapControls map={map} bearing={bearing} />
+      {map && ready && <AnalysingOverlay map={map} />}
     </div>
   )
 }

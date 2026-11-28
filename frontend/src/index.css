@@ -1,7 +1,32 @@
 @import "tailwindcss";
 
-@theme {
+/* ---------- UI tokens (editor style: light grey surfaces, white active tiles) ---------- */
+:root {
+  --ui-surface: #f3f3f3; /* panels, rail, toolbar, top bars */
+  --ui-surface-raised: #ffffff; /* active tool tile, active segment, inputs, menus */
+  --ui-track: #e7e7e7; /* segmented control track, hover background */
+  --ui-border: #e2e2e2; /* panel borders and section dividers */
+  --ui-divider: #dadada; /* short separators between tool groups */
+  --ui-fg: #1a1a1a; /* main text and active icons */
+  --ui-fg-muted: #8c8c8c; /* secondary text, inactive segment labels */
+  --ui-fg-secondary: #5c5c5c; /* body copy in analysis panels */
+  --ui-icon: #3d3d3d; /* default icon stroke */
+  --ui-active-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+/* Expose the tokens as Tailwind utilities: bg-ui-surface, text-ui-fg-muted, shadow-ui-active, … */
+@theme inline {
   --font-sans: "Inter", system-ui, sans-serif;
+  --color-ui-surface: var(--ui-surface);
+  --color-ui-surface-raised: var(--ui-surface-raised);
+  --color-ui-track: var(--ui-track);
+  --color-ui-border: var(--ui-border);
+  --color-ui-divider: var(--ui-divider);
+  --color-ui-fg: var(--ui-fg);
+  --color-ui-fg-muted: var(--ui-fg-muted);
+  --color-ui-fg-secondary: var(--ui-fg-secondary);
+  --color-ui-icon: var(--ui-icon);
+  --shadow-ui-active: var(--ui-active-shadow);
 }
 
 html,
@@ -13,6 +38,63 @@ body,
 body {
   font-family: var(--font-sans);
   font-synthesis: none;
+  color: var(--ui-fg);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Keyboard focus ring. */
+:focus-visible {
+  outline: 2px solid var(--ui-fg);
+  outline-offset: 1px;
+}
+
+/* ---------- Analysis flow animations (board 3 "Generating report") ---------- */
+
+/* White diagonal band crossing the plot. Percentages are of the band rect itself. */
+@keyframes sv-sweep {
+  from { transform: translate(-60%, -60%); }
+  to { transform: translate(60%, 60%); }
+}
+.sv-sweep {
+  transform-box: fill-box;
+  animation: sv-sweep 1.6s linear infinite;
+}
+
+/* Scan line moving down the plot's bounding box (--scan-h set inline). */
+@keyframes sv-scan {
+  from { transform: translateY(0); }
+  to { transform: translateY(var(--scan-h)); }
+}
+.sv-scan {
+  animation: sv-scan 1.6s ease-in-out infinite;
+}
+
+/* Skeleton shimmer: the board's gradient, tiled at 2× width and slid sideways. */
+@keyframes sv-shimmer {
+  from { background-position: 0 0; }
+  to { background-position: -200% 0; }
+}
+.sv-shimmer {
+  background-image: linear-gradient(in oklab 90deg, #e7e7e7 0%, #f7f7f7 45%, #e7e7e7 90%);
+  background-size: 200% 100%;
+  animation: sv-shimmer 1.6s linear infinite;
+}
+.sv-shimmer-tile {
+  background-image: linear-gradient(in oklab 120deg, #ededed 0%, #f8f8f8 50%, #ededed 100%);
+  background-size: 200% 100%;
+  animation: sv-shimmer 1.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sv-sweep,
+  .sv-shimmer,
+  .sv-shimmer-tile {
+    animation: none;
+  }
+  /* Hold the scan line where the board shows it (44% down). */
+  .sv-scan {
+    animation: none;
+    transform: translateY(calc(var(--scan-h) * 0.44));
+  }
 }

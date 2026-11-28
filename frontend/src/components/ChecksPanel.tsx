@@ -1,7 +1,7 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import { CheckRow, type CheckRowProps } from './CheckRow'
 import { LayerToggleRow } from './LayerToggleRow'
-import { useApp, type Basemap, type LayerId } from '../store'
+import { basemapOf, useApp, type Basemap, type LayerId } from '../store'
 
 const checks: (Omit<CheckRowProps, 'selected' | 'onSelect'> & { id: string })[] = [
   { id: 'slope', title: 'Slope', status: 'look', detail: 'Median 14% · 30% of plot over 25%', source: 'MDT02 LiDAR · CNIG' },
@@ -100,8 +100,8 @@ const basemaps: { id: Basemap; label: string }[] = [
 ]
 
 function BasemapSwitch() {
-  const basemap = useApp((s) => s.basemap)
-  const setBasemap = useApp((s) => s.setBasemap)
+  const basemap = useApp((s) => basemapOf(s.view))
+  const setBasemap = useApp((s) => s.setView)
   return (
     <div role="radiogroup" aria-label="Basemap" className="flex p-0.5 gap-0.5 rounded-lg bg-[#F2F3F5]">
       {basemaps.map((b) => {
