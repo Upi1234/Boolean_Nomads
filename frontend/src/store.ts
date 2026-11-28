@@ -50,8 +50,8 @@ export interface SignOff {
 
 /* ---------- Analysis flow (Paper "Smart valley · Analysis flow") ---------- */
 
-/** null = flow not running (the regular map UI). */
-export type AnalysisStage = 'drawing' | 'configure' | 'generating' | 'results'
+/** null = flow not running (the regular map UI). 'start' = the "Analyse a plot" intro card. */
+export type AnalysisStage = 'start' | 'drawing' | 'configure' | 'generating' | 'results'
 export type ConfigStep = 'plot' | 'what' | 'intent' | 'review'
 export const CONFIG_STEPS: { id: ConfigStep; label: string }[] = [
   { id: 'plot', label: 'Plot' },
@@ -176,6 +176,10 @@ interface AppState {
   setMapZoom: (z: number) => void
 
   /* Analysis flow */
+  /** Start card ✕ / Escape: back to idle with the Select tool. */
+  closeStart: () => void
+  /** Start card buttons: draw a polygon, or pick a cadastral parcel (coming soon). */
+  chooseStart: (mode: 'draw' | 'parcel') => void
   startDrawing: () => void
   addVertex: (p: LngLat) => void
   undoVertex: () => void
@@ -198,229 +202,247 @@ interface AppState {
 let nextId = 100
 const uid = () => String(nextId++)
 
-export const useApp = create<AppState>()((set, get) => ({
-  leftOpen: false,
-  activeRail: 'plots',
-  tool: 'select',
-  toolModes: { select: 'select', draw: 'polygon', measure: 'distance', attach: 'photo' },
-  view: 'satellite',
-  selectedPlot: 'plot-08',
-  plotFlyTick: 0,
-  selectedCheck: 'slope',
-  layers: {
-    satellite: true,
-    labels: true,
-    terrain: true,
-    plot: true,
-    slope: true,
-    flood: false,
-    constraints: false,
-    comments: true,
-  },
-  slopeOpacity: 70,
-  commentOpen: true,
-  resolved: false,
-  messages: [
-    {
-      id: '1',
-      author: 'Jordi',
-      person: 'jordi',
-      meta: 'Technical · 2h',
-      body: 'Retaining wall needed here, ~25 m long. @Pere can you price it?',
+export const useApp = create<AppState>()((set, get) => {
+  const closeStartCard = () => set((s) => (s.analysis.stage === 'start' ? { analysis: { ...s.analysis, stage: null } } : {}))
+
+  return {
+    leftOpen: false,
+    activeRail: 'plots',
+    tool: 'select',
+    toolModes: { select: 'select', draw: 'polygon', measure: 'distance', attach: 'photo' },
+    view: 'satellite',
+    selectedPlot: 'plot-08',
+    plotFlyTick: 0,
+    selectedCheck: 'slope',
+    layers: {
+      satellite: true,
+      labels: true,
+      terrain: true,
+      plot: true,
+      slope: true,
+      flood: false,
+      constraints: false,
+      comments: true,
     },
-    {
-      id: '2',
-      author: 'Pere',
-      person: 'pere',
-      meta: 'Cost · 1h',
-      body: 'Approx. €18,000. Added to option B.',
-      attachment: { name: 'quote.pdf', size: '84 KB' },
+    slopeOpacity: 70,
+    commentOpen: true,
+    resolved: false,
+    messages: [
+      {
+        id: '1',
+        author: 'Jordi',
+        person: 'jordi',
+        meta: 'Technical · 2h',
+        body: 'Retaining wall needed here, ~25 m long. @Pere can you price it?',
+      },
+      {
+        id: '2',
+        author: 'Pere',
+        person: 'pere',
+        meta: 'Cost · 1h',
+        body: 'Approx. €18,000. Added to option B.',
+        attachment: { name: 'quote.pdf', size: '84 KB' },
+      },
+    ],
+    activity: [
+      { id: '1', dot: '#2E9E5B', subject: 'Marta', text: ' added 6 site photos' },
+      { id: '2', dot: '#1F2328', subject: 'Option B', text: ' · cut 180 m³ · fill 60 m³' },
+    ],
+    signOffs: [
+      { label: 'Technical', done: true },
+      { label: 'Site', done: true },
+      { label: 'Cost', done: false },
+    ],
+    decision: null,
+    coverage: isInCatalonia(...START_CENTER) ? 'full' : 'none',
+    searchPlace: null,
+    recentSearches: loadRecents(),
+    searchSources: ['cartociudad'],
+    mapCenter: START_CENTER,
+    mapZoom: START_ZOOM,
+    analysis: freshAnalysis(),
+
+    setLeftOpen: (leftOpen) => set({ leftOpen }),
+    toggleLeft: () => set((s) => ({ leftOpen: !s.leftOpen })),
+    pickRail: (id) => set((s) => (s.leftOpen && s.activeRail === id ? { leftOpen: false } : { activeRail: id, leftOpen: true })),
+
+    setTool: (tool) => {
+      // Picking a tool other than Draw plot / Analyse dismisses the start card.
+      if (tool !== 'analyse' && tool !== 'draw') closeStartCard()
+      set({ tool })
+      if (tool === 'draw') {
+        // The Draw plot button opens the start card (keeps an in-progress drawing).
+        const a = get().analysis
+        if (a.stage !== 'drawing' && a.stage !== 'start') set({ leftOpen: false, analysis: { ...freshAnalysis(), starred: a.starred, stage: 'start' } })
+      }
+      if (tool === 'analyse') {
+        // Re-open the flow on the existing plot, or start by drawing one.
+        const a = get().analysis
+        if (a.stage === null) {
+          if (a.closed && a.vertices.length >= 3) set({ leftOpen: false, analysis: { ...a, stage: 'configure', configStep: 'what' } })
+          else set({ analysis: { ...freshAnalysis(), starred: a.starred, stage: 'start' } })
+        }
+      }
     },
-  ],
-  activity: [
-    { id: '1', dot: '#2E9E5B', subject: 'Marta', text: ' added 6 site photos' },
-    { id: '2', dot: '#1F2328', subject: 'Option B', text: ' · cut 180 m³ · fill 60 m³' },
-  ],
-  signOffs: [
-    { label: 'Technical', done: true },
-    { label: 'Site', done: true },
-    { label: 'Cost', done: false },
-  ],
-  decision: null,
-  coverage: isInCatalonia(...START_CENTER) ? 'full' : 'none',
-  searchPlace: null,
-  recentSearches: loadRecents(),
-  searchSources: ['cartociudad'],
-  mapCenter: START_CENTER,
-  mapZoom: START_ZOOM,
-  analysis: freshAnalysis(),
+    setToolMode: (tool, mode) => {
+      closeStartCard()
+      set((s) => ({ tool, toolModes: { ...s.toolModes, [tool]: mode } }))
+      if (tool === 'draw' && mode === 'polygon') get().startDrawing()
+    },
 
-  setLeftOpen: (leftOpen) => set({ leftOpen }),
-  toggleLeft: () => set((s) => ({ leftOpen: !s.leftOpen })),
-  pickRail: (id) => set((s) => (s.leftOpen && s.activeRail === id ? { leftOpen: false } : { activeRail: id, leftOpen: true })),
+    setView: (view) => set({ view }),
 
-  setTool: (tool) => {
-    set({ tool })
-    if (tool === 'draw' && get().toolModes.draw === 'polygon') get().startDrawing()
-    if (tool === 'analyse') {
-      // Re-open the flow on the existing plot, or start by drawing one.
-      const a = get().analysis
-      if (a.stage === null) {
-        if (a.closed && a.vertices.length >= 3) set({ leftOpen: false, analysis: { ...a, stage: 'configure', configStep: 'what' } })
-        else get().startDrawing()
-      }
-    }
-  },
-  setToolMode: (tool, mode) => {
-    set((s) => ({ tool, toolModes: { ...s.toolModes, [tool]: mode } }))
-    if (tool === 'draw' && mode === 'polygon') get().startDrawing()
-  },
+    selectPlot: (id) => set((s) => ({ selectedPlot: id, plotFlyTick: s.plotFlyTick + 1 })),
 
-  setView: (view) => set({ view }),
+    selectCheck: (id) => set({ selectedCheck: id }),
 
-  selectPlot: (id) => set((s) => ({ selectedPlot: id, plotFlyTick: s.plotFlyTick + 1 })),
+    toggleLayer: (id) => set((s) => ({ layers: { ...s.layers, [id]: !s.layers[id] } })),
 
-  selectCheck: (id) => set({ selectedCheck: id }),
+    setSlopeOpacity: (v) => set({ slopeOpacity: Math.round(Math.min(100, Math.max(0, v))) }),
 
-  toggleLayer: (id) => set((s) => ({ layers: { ...s.layers, [id]: !s.layers[id] } })),
+    closeComment: () => set({ commentOpen: false }),
 
-  setSlopeOpacity: (v) => set({ slopeOpacity: Math.round(Math.min(100, Math.max(0, v))) }),
+    toggleResolved: () =>
+      set((s) => ({
+        resolved: !s.resolved,
+        activity: [
+          { id: uid(), dot: '#2E9E5B', subject: ME.name, text: s.resolved ? ' reopened comment #3' : ' resolved comment #3' },
+          ...s.activity,
+        ],
+      })),
 
-  closeComment: () => set({ commentOpen: false }),
+    sendMessage: (body, attachment) => {
+      const text = body.trim()
+      if (!text && !attachment) return
+      set((s) => ({
+        messages: [...s.messages, { id: uid(), author: ME.name, person: ME.person, meta: 'now', body: text, attachment }],
+      }))
+    },
 
-  toggleResolved: () =>
-    set((s) => ({
-      resolved: !s.resolved,
-      activity: [
-        { id: uid(), dot: '#2E9E5B', subject: ME.name, text: s.resolved ? ' reopened comment #3' : ' resolved comment #3' },
-        ...s.activity,
-      ],
-    })),
+    toggleSignOff: (label) =>
+      set((s) => {
+        const signOffs = s.signOffs.map((o) => (o.label === label ? { ...o, done: !o.done } : o))
+        // Withdrawing a sign-off invalidates an earlier decision.
+        return { signOffs, decision: signOffs.every((o) => o.done) ? s.decision : null }
+      }),
 
-  sendMessage: (body, attachment) => {
-    const text = body.trim()
-    if (!text && !attachment) return
-    set((s) => ({
-      messages: [...s.messages, { id: uid(), author: ME.name, person: ME.person, meta: 'now', body: text, attachment }],
-    }))
-  },
+    decide: (d) => {
+      if (!get().signOffs.every((o) => o.done)) return
+      set((s) => ({
+        decision: d,
+        activity: [
+          { id: uid(), dot: d === 'go' ? '#2E9E5B' : '#D64545', subject: ME.name, text: d === 'go' ? ' decided Go' : ' decided No-go' },
+          ...s.activity,
+        ],
+      }))
+    },
 
-  toggleSignOff: (label) =>
-    set((s) => {
-      const signOffs = s.signOffs.map((o) => (o.label === label ? { ...o, done: !o.done } : o))
-      // Withdrawing a sign-off invalidates an earlier decision.
-      return { signOffs, decision: signOffs.every((o) => o.done) ? s.decision : null }
-    }),
+    goToPlace: (place) =>
+      set((s) => {
+        // A fresh object each time, so picking the same place again still re-flies.
+        const recentSearches = [place, ...s.recentSearches.filter((p) => p.key !== place.key)].slice(0, MAX_RECENTS)
+        saveRecents(recentSearches)
+        return {
+          searchPlace: { ...place },
+          coverage: isInCatalonia(place.lng, place.lat) ? 'full' : 'none',
+          recentSearches,
+          searchSources: s.searchSources.includes(place.source) ? s.searchSources : [...s.searchSources, place.source],
+        }
+      }),
 
-  decide: (d) => {
-    if (!get().signOffs.every((o) => o.done)) return
-    set((s) => ({
-      decision: d,
-      activity: [
-        { id: uid(), dot: d === 'go' ? '#2E9E5B' : '#D64545', subject: ME.name, text: d === 'go' ? ' decided Go' : ' decided No-go' },
-        ...s.activity,
-      ],
-    }))
-  },
+    setMapCenter: (mapCenter) => set({ mapCenter }),
+    setMapZoom: (mapZoom) => set({ mapZoom }),
 
-  goToPlace: (place) =>
-    set((s) => {
-      // A fresh object each time, so picking the same place again still re-flies.
-      const recentSearches = [place, ...s.recentSearches.filter((p) => p.key !== place.key)].slice(0, MAX_RECENTS)
-      saveRecents(recentSearches)
-      return {
-        searchPlace: { ...place },
-        coverage: isInCatalonia(place.lng, place.lat) ? 'full' : 'none',
-        recentSearches,
-        searchSources: s.searchSources.includes(place.source) ? s.searchSources : [...s.searchSources, place.source],
-      }
-    }),
+    /* ---------- Analysis flow ---------- */
 
-  setMapCenter: (mapCenter) => set({ mapCenter }),
-  setMapZoom: (mapZoom) => set({ mapZoom }),
+    closeStart: () => set((s) => ({ tool: 'select', analysis: { ...s.analysis, stage: null } })),
 
-  /* ---------- Analysis flow ---------- */
+    chooseStart: (mode) => {
+      set((s) => ({ toolModes: { ...s.toolModes, draw: mode === 'draw' ? 'polygon' : 'parcel' } }))
+      get().startDrawing()
+    },
 
-  startDrawing: () =>
-    set((s) =>
-      s.analysis.stage === 'drawing'
-        ? { tool: 'draw' }
-        : { tool: 'draw', leftOpen: false, analysis: { ...freshAnalysis(), starred: s.analysis.starred, stage: 'drawing' } },
-    ),
+    startDrawing: () =>
+      set((s) =>
+        s.analysis.stage === 'drawing'
+          ? { tool: 'draw' }
+          : { tool: 'draw', leftOpen: false, analysis: { ...freshAnalysis(), starred: s.analysis.starred, stage: 'drawing' } },
+      ),
 
-  addVertex: (p) =>
-    set((s) => (s.analysis.closed ? {} : { analysis: { ...s.analysis, vertices: [...s.analysis.vertices, p] } })),
+    addVertex: (p) =>
+      set((s) => (s.analysis.closed ? {} : { analysis: { ...s.analysis, vertices: [...s.analysis.vertices, p] } })),
 
-  // Backspace: removes the last corner and re-opens a closed ring.
-  undoVertex: () =>
-    set((s) => ({
-      analysis: s.analysis.closed
-        ? { ...s.analysis, closed: false }
-        : { ...s.analysis, vertices: s.analysis.vertices.slice(0, -1) },
-    })),
+    // Backspace: removes the last corner and re-opens a closed ring.
+    undoVertex: () =>
+      set((s) => ({
+        analysis: s.analysis.closed
+          ? { ...s.analysis, closed: false }
+          : { ...s.analysis, vertices: s.analysis.vertices.slice(0, -1) },
+      })),
 
-  closePlot: () => set((s) => (s.analysis.vertices.length >= 3 ? { analysis: { ...s.analysis, closed: true } } : {})),
+    closePlot: () => set((s) => (s.analysis.vertices.length >= 3 ? { analysis: { ...s.analysis, closed: true } } : {})),
 
-  finishPlot: () =>
-    set((s) =>
-      s.analysis.vertices.length >= 3
-        ? { tool: 'analyse', analysis: { ...s.analysis, closed: true, stage: 'configure', configStep: 'what' } }
-        : {},
-    ),
+    finishPlot: () =>
+      set((s) =>
+        s.analysis.vertices.length >= 3
+          ? { tool: 'analyse', analysis: { ...s.analysis, closed: true, stage: 'configure', configStep: 'what' } }
+          : {},
+      ),
 
-  setConfigStep: (configStep) => set((s) => ({ analysis: { ...s.analysis, configStep } })),
+    setConfigStep: (configStep) => set((s) => ({ analysis: { ...s.analysis, configStep } })),
 
-  toggleCharacteristic: (id) =>
-    set((s) => {
-      const sel = s.analysis.selected
-      return { analysis: { ...s.analysis, selected: sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id] } }
-    }),
+    toggleCharacteristic: (id) =>
+      set((s) => {
+        const sel = s.analysis.selected
+        return { analysis: { ...s.analysis, selected: sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id] } }
+      }),
 
-  resetCharacteristics: () => set((s) => ({ analysis: { ...s.analysis, selected: [...DEFAULT_SELECTED], intent: 'house' } })),
+    resetCharacteristics: () => set((s) => ({ analysis: { ...s.analysis, selected: [...DEFAULT_SELECTED], intent: 'house' } })),
 
-  setIntent: (intent) => set((s) => ({ analysis: { ...s.analysis, intent } })),
+    setIntent: (intent) => set((s) => ({ analysis: { ...s.analysis, intent } })),
 
-  generateReport: () =>
-    set((s) => {
-      const queue = ANALYSIS_ORDER.filter((id) => s.analysis.selected.includes(id))
-      if (!queue.length) return {}
-      return {
-        leftOpen: false,
-        analysis: { ...s.analysis, stage: 'generating', queue, resolved: 0, startedAt: Date.now(), selectedResultId: null, layerVisible: false },
-      }
-    }),
+    generateReport: () =>
+      set((s) => {
+        const queue = ANALYSIS_ORDER.filter((id) => s.analysis.selected.includes(id))
+        if (!queue.length) return {}
+        return {
+          leftOpen: false,
+          analysis: { ...s.analysis, stage: 'generating', queue, resolved: 0, startedAt: Date.now(), selectedResultId: null, layerVisible: false },
+        }
+      }),
 
-  resolveNext: () =>
-    set((s) => ({ analysis: { ...s.analysis, resolved: Math.min(s.analysis.queue.length, s.analysis.resolved + 1) } })),
+    resolveNext: () =>
+      set((s) => ({ analysis: { ...s.analysis, resolved: Math.min(s.analysis.queue.length, s.analysis.resolved + 1) } })),
 
-  showResults: () => set((s) => ({ analysis: { ...s.analysis, stage: 'results' } })),
+    showResults: () => set((s) => ({ analysis: { ...s.analysis, stage: 'results' } })),
 
-  backToConfigure: () =>
-    set((s) => ({ analysis: { ...s.analysis, stage: 'configure', configStep: 'what', selectedResultId: null, layerVisible: false } })),
+    backToConfigure: () =>
+      set((s) => ({ analysis: { ...s.analysis, stage: 'configure', configStep: 'what', selectedResultId: null, layerVisible: false } })),
 
-  // Selecting a result shows its map layer and opens the detail panel.
-  selectResult: (id) => set((s) => ({ analysis: { ...s.analysis, selectedResultId: id, layerVisible: id !== null } })),
+    // Selecting a result shows its map layer and opens the detail panel.
+    selectResult: (id) => set((s) => ({ analysis: { ...s.analysis, selectedResultId: id, layerVisible: id !== null } })),
 
-  toggleResultLayer: () => set((s) => ({ analysis: { ...s.analysis, layerVisible: !s.analysis.layerVisible } })),
+    toggleResultLayer: () => set((s) => ({ analysis: { ...s.analysis, layerVisible: !s.analysis.layerVisible } })),
 
-  toggleStar: (id) =>
-    set((s) => {
-      const st = s.analysis.starred
-      return { analysis: { ...s.analysis, starred: st.includes(id) ? st.filter((x) => x !== id) : [...st, id] } }
-    }),
+    toggleStar: (id) =>
+      set((s) => {
+        const st = s.analysis.starred
+        return { analysis: { ...s.analysis, starred: st.includes(id) ? st.filter((x) => x !== id) : [...st, id] } }
+      }),
 
-  // Keeps the plot, so the Analyse tool re-opens the configure step.
-  exitAnalysis: () =>
-    set((s) => ({
-      tool: 'select',
-      analysis: { ...s.analysis, stage: null, selectedResultId: null, layerVisible: false, closed: s.analysis.vertices.length >= 3 },
-    })),
+    // Keeps the plot, so the Analyse tool re-opens the configure step.
+    exitAnalysis: () =>
+      set((s) => ({
+        tool: 'select',
+        analysis: { ...s.analysis, stage: null, selectedResultId: null, layerVisible: false, closed: s.analysis.vertices.length >= 3 },
+      })),
 
-  clearRecentSearches: () => {
-    saveRecents([])
-    set({ recentSearches: [] })
-  },
-}))
+    clearRecentSearches: () => {
+      saveRecents([])
+      set({ recentSearches: [] })
+    },
+  }
+})
 
 /* ---------- Helpers ---------- */
 

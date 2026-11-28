@@ -260,7 +260,7 @@ export function MapView() {
   const searchPlace = useApp((s) => s.searchPlace)
   const searchSources = useApp((s) => s.searchSources)
   // While the analysis flow runs, the demo plot's overlays give way to the drawn plot.
-  const analysing = useApp((s) => s.analysis.stage !== null)
+  const analysing = useApp((s) => s.analysis.stage !== null && s.analysis.stage !== 'start')
 
   useAnalysisMap(map, ready)
 

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useApp } from '../../store'
 import { DefinePlotCard } from './DefinePlotCard'
+import { StartAnalysisCard } from './StartAnalysisCard'
 import { ConfigurePanel } from './ConfigurePanel'
 import { ReportPanel } from './ReportPanel'
 import { DetailPanel } from './DetailPanel'
@@ -9,7 +10,7 @@ import { DetailPanel } from './DetailPanel'
 const RESOLVE_MS = 700
 const RESULTS_DELAY_MS = 500
 
-/** Panels for the four analysis stages. Map-side pieces live in MapView. */
+/** Panels for the analysis stages (start card + four boards). Map-side pieces live in MapView. */
 export function AnalysisFlow() {
   const stage = useApp((s) => s.analysis.stage)
   const resolved = useApp((s) => s.analysis.resolved)
@@ -26,6 +27,16 @@ export function AnalysisFlow() {
     return () => clearTimeout(t)
   }, [stage, resolved, total])
 
+  return (
+    <>
+      {/* Handles its own presence, so it can animate out. */}
+      <StartAnalysisCard />
+      <StagePanel stage={stage} />
+    </>
+  )
+}
+
+function StagePanel({ stage }: { stage: ReturnType<typeof useApp.getState>['analysis']['stage'] }) {
   switch (stage) {
     case 'drawing':
       return <DefinePlotCard />

@@ -31,8 +31,8 @@ const TOOLS: ToolDef[] = [
   { id: 'measure', label: 'Measure', shortcut: 'M', icon: MeasureIcon },
   { id: 'comment', label: 'Comment', shortcut: 'C', icon: CommentIcon },
   { id: 'note', label: 'Note', shortcut: 'N', icon: NoteIcon },
-  { id: 'attach', label: 'Attach', shortcut: 'A', icon: AttachIcon },
-  { id: 'analyse', label: 'Analyse', icon: AnalyseIcon },
+  { id: 'attach', label: 'Attach', icon: AttachIcon },
+  { id: 'analyse', label: 'Analyse', shortcut: 'A', icon: AnalyseIcon },
 ]
 
 /** Chevron menus: each option sets the tool and its sub-mode. */
@@ -88,7 +88,7 @@ export function Toolbar() {
         case 'm': return setTool('measure')
         case 'c': return setTool('comment')
         case 'n': return setTool('note')
-        case 'a': return setTool('attach')
+        case 'a': return setTool('analyse')
       }
     }
     window.addEventListener('keydown', onKey)
@@ -121,6 +121,7 @@ export function Toolbar() {
                 type="button"
                 aria-pressed={active}
                 aria-label={label}
+                data-tool={id}
                 onClick={() => {
                   setTool(id)
                   close()

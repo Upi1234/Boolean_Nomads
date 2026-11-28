@@ -14,7 +14,7 @@ export function DefinePlotCard() {
 
   const hint =
     mode === 'parcel'
-      ? 'Cadastral parcel selection is not available yet. Switch back to Draw plot to outline the land.'
+      ? 'Cadastral parcel selection is coming soon. Switch to Draw plot to outline the land.'
       : vertices.length === 0
         ? 'Click on the map to outline the land you want to analyse. Click the first point to close it.'
         : closed
