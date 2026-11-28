@@ -20,7 +20,7 @@ const FIT_MS = 900
 
 /** Panel sizes from the Paper boards (all panels sit 12px from the edges). The left column is
  *  not counted here: it is the map's own left padding (setLeftInset), which fits add to. */
-const CONFIGURE_W = 640
+const CONFIGURE_W = 480
 const DETAIL_W = 340
 const EDGE = 12
 const GAP = 80
@@ -120,7 +120,7 @@ function resultLabel(kind: 'distance' | 'substation' | 'tag', text: string) {
 function stagePadding(a: Analysis): PaddingOptions | null {
   switch (a.stage) {
     case 'configure':
-      return { top: 120, bottom: 140, left: GAP, right: EDGE + CONFIGURE_W + GAP }
+      return { top: 120, bottom: 140, left: GAP, right: CONFIGURE_W + 24 }
     case 'generating':
       return { top: 180, bottom: 180, left: GAP, right: GAP }
     case 'results':
@@ -232,8 +232,8 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
     }
 
     const onClick = (e: maplibregl.MapMouseEvent) => {
-      const { analysis: a, addVertex, closePlot, toolModes } = useApp.getState()
-      if (a.stage !== 'drawing' || a.closed || toolModes.draw !== 'polygon') return
+      const { analysis: a, addVertex, closePlot } = useApp.getState()
+      if (a.stage !== 'drawing' || a.closed) return
       const dist = (v: LngLat) => {
         const p = map.project(v)
         return Math.hypot(p.x - e.point.x, p.y - e.point.y)

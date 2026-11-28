@@ -27,15 +27,15 @@ export function Tooltip({
   label: string
   shortcut?: string
   side?: 'top' | 'bottom'
-  /** 'end' right-aligns it with its button, for buttons at the right edge of a container. */
-  align?: 'center' | 'end'
+  /** 'end' / 'start' align it with its button's right / left edge, for buttons near a container's edge. */
+  align?: 'center' | 'start' | 'end'
   hidden?: boolean
 }) {
   if (hidden) return null
   return (
     <span
       role="tooltip"
-      className={`pointer-events-none absolute ${align === 'end' ? 'right-0' : 'left-1/2 -translate-x-1/2'} z-50 flex items-center gap-2 whitespace-nowrap rounded-[5px] bg-ui-fg px-2 py-1 text-[11px]/3.5 font-medium text-white opacity-0 transition-opacity delay-0 group-hover:opacity-100 group-hover:delay-300 ${
+      className={`pointer-events-none absolute ${align === 'end' ? 'right-0' : align === 'start' ? 'left-0' : 'left-1/2 -translate-x-1/2'} z-50 flex items-center gap-2 whitespace-nowrap rounded-[5px] bg-ui-fg px-2 py-1 text-[11px]/3.5 font-medium text-white opacity-0 transition-opacity delay-0 group-hover:opacity-100 group-hover:delay-300 ${
         side === 'top' ? 'bottom-full mb-2' : 'top-full mt-2'
       }`}
     >

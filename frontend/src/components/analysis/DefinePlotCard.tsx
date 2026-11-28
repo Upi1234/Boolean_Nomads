@@ -1,25 +1,19 @@
 import { useApp } from '../../store'
 import { formatArea, formatLength, plotStats } from '../../data/analysis'
-import { ACTIVE_TILE, FLOAT } from '../ui'
-import { CloseIcon, PlotOutlineIcon, TickIcon } from './icons'
+import { FLOAT } from '../ui'
+import { CloseIcon, PlotOutlineIcon } from './icons'
 
 /** Board 1 · Define plot (top-right card while drawing). */
 export function DefinePlotCard() {
   const vertices = useApp((s) => s.analysis.vertices)
   const closed = useApp((s) => s.analysis.closed)
-  const mode = useApp((s) => s.toolModes.draw)
-  const { finishPlot, exitAnalysis, setToolMode } = useApp.getState()
+  const { finishPlot, exitAnalysis } = useApp.getState()
   const stats = plotStats(vertices)
   const canFinish = vertices.length >= 3
 
-  const hint =
-    mode === 'parcel'
-      ? 'Cadastral parcel selection is coming soon. Switch to Draw plot to outline the land.'
-      : vertices.length === 0
-        ? 'Click on the map to outline the land you want to analyse. Click the first point to close it.'
-        : closed
-          ? 'Plot closed. Press Backspace to edit the last corner, or finish the plot.'
-          : 'Click on the map to outline the land you want to analyse. Click the first point to close it.'
+  const hint = closed
+    ? 'Plot closed. Press Backspace to edit the last corner, or finish the plot.'
+    : 'Click on the map to outline the land you want to analyse. Click the first point to close it.'
 
   return (
     <section
@@ -37,30 +31,6 @@ export function DefinePlotCard() {
       </div>
 
       <p className="text-ui-fg-secondary text-xs/4.25">{hint}</p>
-
-      <div role="radiogroup" aria-label="Plot source" className="flex p-0.5 rounded-lg bg-ui-track">
-        {(
-          [
-            ['polygon', 'Draw plot'],
-            ['parcel', 'Cadastral parcel'],
-          ] as const
-        ).map(([id, label]) => {
-          const on = mode === id
-          return (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              onClick={() => setToolMode('draw', id)}
-              className={`flex items-center justify-center h-7.5 grow basis-0 rounded-md gap-1.5 cursor-pointer ${on ? ACTIVE_TILE : ''}`}
-            >
-              {on && <TickIcon />}
-              <span className={on ? 'font-medium text-black' : 'text-ui-fg-muted'}>{label}</span>
-            </button>
-          )
-        })}
-      </div>
 
       <div className="flex flex-col p-3 rounded-lg gap-2 bg-white">
         <div className="font-semibold text-black text-[11px]/3.5">Plot 1</div>

@@ -36,10 +36,6 @@ const MENUS: { [K in MenuTool]: { mode: ToolModes[K]; label: string; shortcut?: 
     { mode: 'select', label: 'Select', shortcut: 'V' },
     { mode: 'hand', label: 'Hand', shortcut: 'H' },
   ],
-  draw: [
-    { mode: 'polygon', label: 'Draw polygon', shortcut: 'P' },
-    { mode: 'parcel', label: 'Select cadastral parcel' },
-  ],
   measure: [
     { mode: 'distance', label: 'Distance' },
     { mode: 'area', label: 'Area' },

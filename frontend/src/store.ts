@@ -9,10 +9,11 @@ import { LEFT_PANEL_W, START_ZOOM, flyToPlace, mapHandle } from './lib/mapHandle
 import { area as turfArea, bbox } from '@turf/turf'
 import {
   ANALYSIS_ORDER,
-  DEFAULT_SELECTED,
   plotPolygon,
   verdictLevel,
   type CharacteristicId,
+  INTENTS,
+  type Floors,
   type IntentId,
   type LngLat,
   type VerdictLevel,
@@ -26,7 +27,6 @@ export type ToolId = 'select' | 'draw' | 'measure' | 'comment' | 'note'
 /** Sub-modes picked from the toolbar's chevron menus. */
 export interface ToolModes {
   select: 'select' | 'hand'
-  draw: 'polygon' | 'parcel'
   measure: 'distance' | 'area' | 'elevation'
 }
 export type PersonId = 'jordi' | 'marta' | 'pere' | 'a'
@@ -76,7 +76,10 @@ export interface Analysis {
   closed: boolean
   configStep: ConfigStep
   selected: CharacteristicId[]
-  intent: IntentId
+  /** Building intent: house type and floors are required, footprint (m²) is optional. */
+  intent: IntentId | null
+  floors: Floors | null
+  footprint: number | null
   /** Generation progress: how many of `queue` have resolved. */
   queue: CharacteristicId[]
   resolved: number
@@ -130,8 +133,10 @@ const freshAnalysis = (): Analysis => ({
   vertices: [],
   closed: false,
   configStep: 'what',
-  selected: [...DEFAULT_SELECTED],
-  intent: 'house',
+  selected: [],
+  intent: null,
+  floors: null,
+  footprint: null,
   queue: [],
   resolved: 0,
   startedAt: null,
@@ -230,6 +235,8 @@ function makeProject(name: string, init: Partial<Project> = {}): Project {
  *  plots and reports were kept as lists becomes the project's first plot and report. */
 function normalize(p: Project): Project {
   const analysis: Analysis = { ...freshAnalysis(), ...p.analysis }
+  // Intents saved before the house-type cards (house / extension / agricultural) start empty.
+  if (analysis.intent && !INTENTS.some((i) => i.id === analysis.intent)) analysis.intent = null
   const left: LeftColumn = p.left ?? { open: false, view: 'contents', reportId: null }
   if (p.reports) return { ...p, analysis, plots: p.plots ?? [], left }
   const done = analysis.queue.length > 0 && analysis.resolved >= analysis.queue.length && analysis.vertices.length >= 3
@@ -437,8 +444,6 @@ interface AppState {
   /* Analysis flow */
   /** Start card ✕ / Escape: back to idle with the Select tool. */
   closeStart: () => void
-  /** Start card buttons: draw a polygon, or pick a cadastral parcel (coming soon). */
-  chooseStart: (mode: 'draw' | 'parcel') => void
   startDrawing: () => void
   addVertex: (p: LngLat) => void
   undoVertex: () => void
@@ -447,7 +452,10 @@ interface AppState {
   setConfigStep: (step: ConfigStep) => void
   toggleCharacteristic: (id: CharacteristicId) => void
   resetCharacteristics: () => void
+  setCharacteristics: (ids: CharacteristicId[]) => void
   setIntent: (id: IntentId) => void
+  setFloors: (floors: Floors) => void
+  setFootprint: (m2: number) => void
   generateReport: () => void
   resolveNext: () => void
   /** Last characteristic resolved: report done, plot saved to the list. */
@@ -562,7 +570,7 @@ export const useApp = create<AppState>()(
 
         /* ---------- Workspace ---------- */
 
-        toolModes: { select: 'select', draw: 'polygon', measure: 'distance' },
+        toolModes: { select: 'select', measure: 'distance' },
         view: 'satellite',
         selectedPlot: '',
         activity: [
@@ -676,7 +684,6 @@ export const useApp = create<AppState>()(
         setToolMode: (tool, mode) => {
           closeStartCard()
           set((s) => ({ tool, toolModes: { ...s.toolModes, [tool]: mode } }))
-          if (tool === 'draw' && mode === 'polygon') get().startDrawing()
         },
 
         setView: (view) => set({ view }),
@@ -742,11 +749,6 @@ export const useApp = create<AppState>()(
 
         closeStart: () => set((s) => ({ tool: 'select', analysis: { ...s.analysis, stage: null } })),
 
-        chooseStart: (mode) => {
-          set((s) => ({ toolModes: { ...s.toolModes, draw: mode === 'draw' ? 'polygon' : 'parcel' } }))
-          get().startDrawing()
-        },
-
         startDrawing: () =>
           set((s) =>
             s.analysis.stage === 'drawing'
@@ -782,9 +784,12 @@ export const useApp = create<AppState>()(
             return { analysis: { ...s.analysis, selected: sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id] } }
           }),
 
-        resetCharacteristics: () => set((s) => ({ analysis: { ...s.analysis, selected: [...DEFAULT_SELECTED], intent: 'house' } })),
+        resetCharacteristics: () => set((s) => ({ analysis: { ...s.analysis, selected: [], intent: null, floors: null, footprint: null } })),
+        setCharacteristics: (ids) => set((s) => ({ analysis: { ...s.analysis, selected: [...ids] } })),
 
         setIntent: (intent) => set((s) => ({ analysis: { ...s.analysis, intent } })),
+        setFloors: (floors) => set((s) => ({ analysis: { ...s.analysis, floors } })),
+        setFootprint: (footprint) => set((s) => ({ analysis: { ...s.analysis, footprint } })),
 
         // Opens the left column on the Reports view, in the generating state.
         generateReport: () =>

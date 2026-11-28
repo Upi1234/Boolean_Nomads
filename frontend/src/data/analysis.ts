@@ -44,12 +44,21 @@ export const estimateSeconds = (n: number) => Math.max(5, Math.round((n * 3) / 5
 
 /* ---------- Building intent (step 3) ---------- */
 
+/** House types (selectable cards). */
 export const INTENTS = [
-  { id: 'house', title: 'Single-family house', description: 'One home, up to 2 floors' },
-  { id: 'extension', title: 'Extension', description: 'Add to an existing building' },
-  { id: 'agricultural', title: 'Agricultural building', description: 'Barn, store or greenhouse' },
+  { id: 'single-family', title: 'Single-family', description: 'One detached home' },
+  { id: 'semi-detached', title: 'Semi-detached', description: 'Two homes sharing a wall' },
+  { id: 'small-block', title: 'Small block', description: 'A few flats in one building' },
 ] as const
 export type IntentId = (typeof INTENTS)[number]['id']
+
+export const FLOORS = [1, 2, 3] as const
+export type Floors = (typeof FLOORS)[number]
+
+/** Approximate footprint slider range (m²). */
+export const FOOTPRINT_MIN = 60
+export const FOOTPRINT_MAX = 400
+export const FOOTPRINT_STEP = 10
 
 /* ---------- Results (mock, per characteristic) ---------- */
 

@@ -42,7 +42,7 @@ export function StartAnalysisCard() {
 function Card({ closing }: { closing: boolean }) {
   const titleId = useId()
   const drawRef = useRef<HTMLButtonElement>(null)
-  const { chooseStart } = useApp.getState()
+  const { startDrawing } = useApp.getState()
 
   // Focus "Draw plot" on open.
   useEffect(() => {
@@ -96,35 +96,21 @@ function Card({ closing }: { closing: boolean }) {
       {/* -10px: the chips row overhangs the illustration by 10px in Paper. */}
       <div className="flex flex-col -mt-2.5 p-4 gap-3.5">
         <p className="text-ui-fg-secondary text-xs/4.5">
-          Draw your plot or select a cadastral parcel to check if you can build on it: slope, flood risk, utilities, access and planning, with official
+          Draw your plot to check if you can build on it: slope, flood risk, utilities, access and planning, with official
           sources.
         </p>
 
-        <div className="flex flex-col gap-2">
-          <button
-            ref={drawRef}
-            type="button"
-            onClick={() => chooseStart('draw')}
-            className="h-9.5 flex items-center justify-center rounded-lg gap-2 shrink-0 bg-ui-fg hover:bg-[#333333] cursor-pointer transition-[background-color,transform] duration-100 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" className="inline-block shrink-0" aria-hidden>
-              <path d="M5 7l9-3 6 8-5 8-10-3z" fill="none" stroke="#FFFFFF" strokeWidth="1.8" strokeLinejoin="round" />
-            </svg>
-            <span className="font-medium text-white text-[13px]/4">Draw plot</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => chooseStart('parcel')}
-            className="h-9.5 flex items-center justify-center rounded-lg gap-2 shrink-0 [box-shadow:#0000001F_0px_0px_0px_0.5px,#00000014_0px_1px_2px] bg-white hover:bg-[#F7F7F7] cursor-pointer transition-[background-color,transform] duration-100 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" className="inline-block shrink-0" aria-hidden>
-              <rect x="3.5" y="3.5" width="17" height="17" rx="2" fill="none" stroke="#1A1A1A" strokeWidth="1.6" />
-              <path d="M3.5 12h17M12 3.5v17" fill="none" stroke="#1A1A1A" strokeWidth="1.6" />
-            </svg>
-            <span className="font-medium text-black text-[13px]/4">Select cadastral parcel</span>
-          </button>
-        </div>
+        <button
+          ref={drawRef}
+          type="button"
+          onClick={() => startDrawing()}
+          className="h-9.5 flex items-center justify-center rounded-lg gap-2 shrink-0 bg-ui-fg hover:bg-[#333333] cursor-pointer transition-[background-color,transform] duration-100 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" className="inline-block shrink-0" aria-hidden>
+            <path d="M5 7l9-3 6 8-5 8-10-3z" fill="none" stroke="#FFFFFF" strokeWidth="1.8" strokeLinejoin="round" />
+          </svg>
+          <span className="font-medium text-white text-[13px]/4">Draw plot</span>
+        </button>
 
         <p className="text-ui-fg-muted text-[11px]/3.5">Full analysis available in Catalonia · about 20 seconds</p>
       </div>
