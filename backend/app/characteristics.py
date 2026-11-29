@@ -65,7 +65,9 @@ CHARACTERISTICS: list[CharacteristicInfo] = [
                        "OpenStreetMap power data · CNMC", ("centroid",), "Nearest substation"),
     CharacteristicInfo("water", "Water & sewer", "Network on adjacent streets",
                        "Not in Locatan · ask the town hall", (), "Network on adjacent streets", default_selected=False),
-    CharacteristicInfo("road", "Road access", "Nearest main road and railway",
+    # "Main": it measures motorways, trunk and primary roads, not the street at the plot edge
+    # (local streets are not available to this Locatan key).
+    CharacteristicInfo("road", "Main road access", "Nearest main road and railway",
                        "OpenStreetMap", ("centroid",), "Nearest main road"),
     CharacteristicInfo("land", "Land cover", "What covers the land today (not the planning class)",
                        "ICGC · land cover map 2024", ("samples",), "Land cover map", default_selected=False),

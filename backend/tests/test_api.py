@@ -51,6 +51,8 @@ def test_characteristics_match_frontend_keys(client):
     assert cs["protected"]["defaultSelected"] is False
     # Without team values these always come back No data, so they start unticked.
     assert cs["water"]["defaultSelected"] is False and cs["land"]["defaultSelected"] is False
+    # It measures main roads only, never the street at the plot edge: the title says so.
+    assert cs["road"]["title"] == "Main road access"
 
 
 def test_results_cover_exactly_the_selection(client):
