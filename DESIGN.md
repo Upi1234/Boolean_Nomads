@@ -1,14 +1,15 @@
-# SiteScout (working name) — Design
+# Smart Valley — Design
 
 Team: Artem, Hugo | Hackathon: HackEPS 2026 | Track / sponsor: Locatan, "Build a real business with Locatan" (€500)
 Deadline: Sun 29 Nov 2026, 11:00 | Submission: GitHub repo, description, live demo, presentation (exact format announced 3 h before the end)
 Judging: no written criteria. Locatan mentor (at the event): they want something really thought through, a complete product, and a wow effect; complexity matters little. Team's reading: attractiveness to investors is the main thing.
 
 Markers: [UNVERIFIED] = not confirmed by a real person or a real API call. [ASSUMPTION] = our guess.
+(Working name during the night: SiteScout. The product is Smart Valley.)
 
 ## 1. The idea in one paragraph
 
-SiteScout is a shared workspace where a team (architect, client, engineer) evaluates a piece of land together. Each project lives at a link that everyone on the team opens. Locatan gives the first draft; the team completes it. Whatever Locatan cannot cover (planning class, water and sewer connection, site visit) appears as an open item that the team fills in, and any Locatan value the team knows better can be corrected, with the team member's name and date as its source. Gaps are expected: filling them is the team's work, and the app's job is to show clearly what is still open. A user draws a plot on a 2D map, and in under a minute gets a site analysis report: terrain, natural hazards, climate, utilities and energy, and neighbourhood context, checked against the user's own criteria for the project (deal-breakers and preferences), with a clear result such as "meets 7 of 9 criteria, 1 deal-breaker failed". Every figure in the report shows its source, unit and confidence level, taken from the Locatan API, so the report can be handed to a client as is.
+Smart Valley is a workspace where a team (architect, client, engineer) evaluates a piece of land. A user draws a plot on a 2D map, picks what to analyse (terrain, elevation, flood, electricity, water and sewer, road access, land cover, protected areas), the building type, and the team's own criteria: what counts as good, what to look at, what is a red flag, and which results are deal-breakers. In about 20 seconds each characteristic comes back as a card with a clear status, a plain-language meaning and its source, and the plot gets a verdict such as "Deal-breaker failed · deal-breaker: Flood risk". The result opens as a report the team can annotate and download as a PDF for the client. Every figure shows where it came from, taken from the Locatan API. Whatever Locatan cannot cover (planning class, water and sewer connection, site visit) is shown as an open item, never guessed: gaps are expected, and filling them is the team's work.
 
 ## 2. Challenge
 
@@ -29,24 +30,24 @@ We first explored a tool that helps renters judge an area. We asked other partic
 - Consequence for us: no heavy 3D; one user, one decision, one finished output.
 - Second talk, after hearing the pitch: said the idea is great, and asked how we decide whether a plot is worth building on. Our answer is section 6, "How the verdict works".
 
-### Assumptions behind SiteScout
+### Assumptions behind Smart Valley
 1. Architects and small developers do a first site analysis before a client buys or commits to a plot. [UNVERIFIED]
 2. The data for it comes from many public sources and collecting it takes days. [UNVERIFIED]
 3. They need to cite where each figure comes from when they report to a client. [UNVERIFIED]
 4. A small studio would pay for a tool that does this in minutes. [UNVERIFIED]
-5. Locatan returns enough fields for a plot in Lleida to fill a useful report. [UNVERIFIED — check with the API first]
+5. Locatan returns enough fields for a plot in Catalonia to fill a useful report. Checked for Lleida and Vallvidrera (`docs/locatan-fields.md`); water, sewer and planning class are never returned.
 6. Evaluating a plot is a team activity: several people look at the analysis and add to it. [UNVERIFIED — ask: "Who else looks at the site analysis, and how do you share it?"]
 
 Fastest way to verify 1 to 4: EPS teaches the degree in Technical Architecture and Building. Ask one student or teacher: "Last time you analysed a site, what data did you collect, from where, and how long did it take?"
 
 ## 4. Define
 
-**Problem:** Before a client commits to a plot, an architect or small developer has to judge whether the site suits the intended building. The terrain, hazard, climate, utilities and neighbourhood data they need is spread over many public sources and formats, so a first site analysis takes days or is skipped, and problems appear after money has been spent. [UNVERIFIED]
+**Problem:** Before a client commits to a plot, an architect or small developer has to judge whether the site suits the intended building. The terrain, hazard, utilities and surroundings data they need is spread over many public sources and formats, so a first site analysis takes days or is skipped, and problems appear after money has been spent. [UNVERIFIED]
 
 **How might we** let a small architecture studio produce a trustworthy first site analysis in minutes instead of days?
 
 ### Persona [UNVERIFIED — not based on an interview yet]
-- **Marta, 34**, architect at a three-person studio in Lleida.
+- **Marta, 34**, architect at a three-person studio in Catalonia.
 - **Bio:** Studied in Catalonia, worked for a larger firm, then co-founded a small studio. Most projects are houses and small apartment blocks for private clients and small developers. Clients often ask her opinion on a plot before buying it.
 - **Goals:** answer "is this plot worth it?" quickly; look professional in front of the client; avoid surprises after the purchase.
 - **Frustrations:** hours on different public websites and map viewers; data in different formats; nothing she can paste into a report with a clear source.
@@ -62,102 +63,84 @@ Fastest way to verify 1 to 4: EPS teaches the degree in Technical Architecture a
 | Location choice for a new small business | Considered; team preferred the building-site direction |
 | 3D area viewer with building models | Dropped: high build risk, and the mentor does not value complexity |
 | General chat that picks Locatan endpoints | Dropped as the product: Locatan already offers an "ask" tool and a managed agent, and it has no specific customer |
-| **2D map + site analysis report for a building plot** | **Chosen:** clear paying user, matches Locatan's "real estate planning" direction, shows source and confidence on screen, buildable in the time |
+| **2D map + site analysis for a building plot** | **Chosen:** clear paying user, matches Locatan's "real estate planning" direction, shows sources on screen, buildable in the time |
 
-Known competitor: Autodesk Forma Site Design (site planning, 3D massing, environmental analysis). Our difference: every figure cited with source and confidence, local Catalan data, instant and cheap for small studios.
+Known competitor: Autodesk Forma Site Design (site planning, 3D massing, environmental analysis). Our difference: every figure cited with its source, local Catalan data, the team's own criteria, instant and cheap for small studios.
 
 ## 6. MVP
 
-### User stories and specs
-| # | User story | Done when | Functional spec | Class and why |
-|---|---|---|---|---|
-| 1 | As an architect, I want to draw my plot on a map so that the analysis covers exactly my site | A polygon is on the map and its area in m² is shown | Map with a polygon drawing tool and area calculation | Core: without a plot there is nothing to analyse |
-| 2 | As an architect, I want a site analysis report in under a minute so that I skip days of data collection | A report with fixed sections and a short verdict appears after clicking Analyse | Fetch Locatan fields for the plot; an LLM fills a fixed report template from that data only | Core: this is the product |
-| 3 | As an architect, I want to see the source, unit and confidence of every figure so that I can cite it to a client | Clicking any number shows where it came from | Each value in the report carries its Locatan citation; shown on click or in a sources table | Core: this is the differentiator and Locatan's own selling point |
-| 4 | As an architect, I want to set my own criteria for the project so that the verdict reflects what matters for this building | Editing a rule (for example the maximum slope) and re-running changes that line from green to red | A preset list of 6 to 8 editable rules; each rule is checked in code against the plot data and shown as green, amber, red or unknown | Core: this is how the tool answers "is it worth building on?" |
-| 7 | As a team member, I want to open the project from a link so that we all look at the same plot, criteria and data | Opening the link in a second browser shows the same project | Each project is saved on the server under an ID; the URL contains the ID; no accounts, no live sync | Core: this is what makes it a team platform |
-| 8 | As a team member, I want to fill in and correct what the data cannot cover so that the report becomes complete over time | Entering "water: at the plot" on a "No data" row turns it from grey to green; the row shows my name and the date as its source; it is still there after a reload | Any field can take a team value (number or choice, plus a note), saved with the project and used by the checks; free-text boxes for "Planning and legal" and "Site visit" | Core: the data will always have gaps, and the team completing them is how a project gets finished |
-| 6 | As an architect, I want to start from a preset for my building type so that setup takes seconds | Choosing "warehouse" loads a different rule list | Presets for house, apartment block and warehouse | Extra: one preset is enough for the demo |
-| 5 | As an architect, I want to export the report so that I can send it to my client | A PDF downloads | Print-to-PDF layout of the report | Extra: improves the hand-over, not needed to prove the idea |
+### User stories and status
+| # | User story | Done when | Status |
+|---|---|---|---|
+| 1 | As an architect, I want to draw my plot on a map so that the analysis covers exactly my site | A polygon is on the map with its area | Built |
+| 2 | As an architect, I want a site analysis in under a minute so that I skip days of data collection | Cards with a status and a verdict appear after "Finish & generate" | Built: 8 characteristics, about 20 s |
+| 3 | As an architect, I want to see the source of every figure so that I can cite it to a client | Every card and PDF section shows its source and vintage | Built |
+| 4 | As an architect, I want to set my own criteria so that the verdict reflects what matters for this building | Changing a threshold or a deal-breaker and re-running changes the card and the verdict | Built: the Criteria step |
+| 5 | As an architect, I want to export the report so that I can send it to my client | A PDF downloads | Built: with the team's title, introduction, notes and charts |
+| 6 | As an architect, I want to start from defaults for my building type so that setup takes seconds | Picking a house type prefills the criteria | Built: single-family, semi-detached, small block |
+| 7 | As a team member, I want to open the project from a link so that we all look at the same plot | Opening the link in a second browser shows the same project | Next: projects live in one browser today |
+| 8 | As a team member, I want to fill in and correct what the data cannot cover so that the analysis becomes complete over time | Entering "water: at the plot" turns the card from No data to a status that cites my name and the date | Next: built in the backend, no screen yet |
 
 ### How the verdict works
-The user defines what a good plot is; the tool measures the plot against it. We do not claim to know better than the architect.
+The team defines what a good plot is; the tool measures the plot against it. We do not claim to know better than the architect.
 
-- **Rule:** a Locatan field, a condition and a type. Example: `slope_pct <= 10`, deal-breaker.
-- **Deal-breaker:** if it fails, the plot fails. **Preference:** counts towards the score.
-- **Comparison is done in plain Python, not by the LLM**, so the same plot always gets the same result and every line can be traced.
-- **The LLM has two jobs only:** writing the conclusion from the pass and fail list (no numbers of its own), and, as a Could, turning requirements typed in plain language into rules.
-- **Missing data is "unknown", never a pass, until the team fills it in.** Locatan returns empty values when it has no data; some fields (water, sewer, planning class) are always empty in Catalonia. An unknown line is an open item for the team, not a failure of the tool. Once a team member enters a value, the rule is checked against it, and the line cites that person and date.
-- **Team values never overwrite Locatan data.** The Locatan value stays stored and visible next to the team's correction; removing the correction brings it back.
-- **Only measurable criteria are offered:** the list of possible rules is built from Locatan's field catalogue plus the short list of team fields (planning class, water, sewer, gas, road access, maximum height, setback).
-- **Output:** a checklist, one line per rule: measured value, the user's condition, colour mark, source. Summary on top: "Meets 7 of 9 criteria, 1 deal-breaker failed: flood risk".
+- **Characteristics, not raw fields.** Each of the 8 characteristics reads its Locatan fields at up to 24 points inside the plot or at its centre, and gets one status: good, look at, red flag, or no data.
+- **The team's criteria.** Each characteristic is judged by thresholds (for example "good up to a median slope of 12%, red flag above 30%"), prefilled for the building type and editable by the team. The team also picks which characteristics are deal-breakers (default: terrain, flood, protected areas).
+- **Code decides, and code writes.** Statuses, the verdict and every sentence come from plain Python templates, so the same plot always gets the same result and every line can be traced. There is no LLM in the product.
+- **Verdict:** a red flag on a deal-breaker is "Deal-breaker failed"; a deal-breaker without data is "Not enough data"; otherwise "Meets criteria with points to look at" or "Meets all criteria".
+- **Missing data is "no data", never a pass, until the team fills it in.** Some fields (water, sewer, planning class) are always empty in Catalonia. An open item is the team's to complete, not a failure of the tool.
+- **Team values never overwrite Locatan data** (Next in the UI). The Locatan value stays stored and visible next to the team's correction; removing the correction brings it back.
+- The criteria line under each card says exactly what it was judged by and marks what the team changed. The report says the criteria are the team's own, not planning or legal rules.
 
-### Report sections (final list depends on what Locatan returns) [UNVERIFIED]
-0. Criteria checklist and summary (see above)
-1. Plot summary: location, area, jurisdiction
-2. Terrain: elevation, slope
-3. Natural hazards: flood, fire and others available
-4. Climate
-5. Utilities and energy: nearest infrastructure
-6. Neighbourhood: amenities, demographics, market context
-7. Verdict: three strengths, three risks, what to check next
-8. Sources table
-
-The report must not claim that building is legally allowed. Locatan's parcel and permit tools cover France only, so zoning comes from the team: they enter the planning class and limits they got from the ajuntament, and the report shows them as team-entered. Even then the report does not say building is allowed.
+The app never claims that building is legally allowed. Locatan's parcel and permit tools cover France only, so zoning comes from the team, and even then nothing says building is allowed.
 
 ### Technical specs
-- **Backend:** Python, FastAPI. One endpoint receives the polygon, calls Locatan, returns data plus report.
-- **Locatan:** REST API. Fetch, Geocode, field discovery, coverage checks and straight-line proximity are free; area Search €0.05 per page; Enrich €0.25 per parcel; driving proximity €0.02. Welcome credit: €10.
-- **Sampling:** fetch at the polygon centre plus a few points inside it; aggregate (min, max, mean) where it makes sense.
-- **Frontend:** one HTML page, Leaflet with a draw plugin, report panel beside the map.
-- **Report model:** Gemini API with a free AI Studio key (Claude Pro plans do not include API access). The prompt gives the model only the fetched values and tells it not to add numbers of its own.
-- **Storage:** one SQLite file (or JSON files) holding each project: polygon, rules, fetched data, report text, team notes.
-- **Demo safety:** cache the Locatan response for the rehearsed plot so the demo works without network.
-- **Coverage:** Catalonia only for the MVP; data depth is best there. Other countries are the expansion story.
-- **Keys:** in a `.env` file, never committed.
+- **Backend:** Python, FastAPI. Creates a project for the drawn plot, stores the team's criteria, fetches Locatan for what the ticked cards need, returns cards, verdict, area and charts. SQLite for projects and the Locatan cache.
+- **Locatan:** REST API, free calls only (fetch and fetch batch). Paid calls (Enrich, Search, driving proximity) are not used.
+- **Sampling:** a regular grid of up to 24 points inside the polygon (one batch call), plus the centre point.
+- **Frontend:** React, MapLibre GL, zustand. Projects, tabs and reports are kept in the browser; the PDF is built in the browser.
+- **No LLM:** all text is template text written by code.
+- **Demo safety:** every Locatan answer is cached; `DEMO_MODE=1` serves saved answers with no network.
+- **Coverage:** analysis in Catalonia; the map works everywhere and says when a place is outside coverage.
+- **Keys:** the Locatan key only, in `backend/.env`, never committed, never sent to the browser.
 
 ### MoSCoW
-| Must (about 13.5 h) | Should (about 4.5 h) |
+| Must | Should |
 |---|---|
-| **Map and draw**: story 1, core, ~2 h. *Why:* entry point of the demo | **Two more presets**: story 6, extra, ~1.5 h. *Why:* shows the tool adapts to the project |
-| **Criteria and verdict**: story 4, core, ~2 h. One preset with 6 to 8 editable rules, Python comparison, checklist view. *Why:* answers "is it worth building on?" | |
-| **Locatan data for the plot**: core, ~3 h. *Why:* the sponsor's API is the heart of the product | **PDF export**: story 5, extra, ~1 h. *Why:* makes it feel like a finished product |
-| **Report writer**: story 2, core, ~2 h. *Why:* the output the user pays for | **Hazard overlay on the map**: extra, ~2 h. *Why:* visual wow |
-| **Sources on every figure**: story 3, core, ~1.5 h. *Why:* the differentiator | |
-| **Rehearsed demo plot with cached fallback**: ~1 h. *Why:* the demo must not fail | |
-| **Shared project link**: story 7, core, ~1.5 h. *Why:* the team story, without accounts | |
-| **Team values and editable sections**: story 8, core, ~1.5 h. *Why:* the team completes and corrects what the data cannot | |
+| Map, search and draw — **built** | Team values in the UI — **next** |
+| Locatan data for the plot, 8 characteristics — **built** | Projects on the server, shared by link — **next** |
+| Criteria and verdict — **built** | Planning and legal / site visit boxes — **next** |
+| Sources on every figure — **built** | |
+| Report and PDF export — **built** | |
+| Rehearsed demo plot with cached fallback — **cache built, demo plot to confirm** | |
 | **Could** | **Won't (this hackathon)** |
-| Comments on each criterion line | Real-time editing, live cursors, permissions |
-| Compare two plots side by side | 3D view and building models |
-| Follow-up questions in a chat | Legal buildability and zoning |
-| Type requirements in plain language; the LLM turns them into rules | |
-| Spoken summary (ElevenLabs) | Anywhere outside Catalonia |
-| Deploy on Vultr | User accounts and payments |
-
-Must total: about 13.5 h of roughly 22 person-hours of building time left (as of Sat 17:30). This is well above the 40% guideline. Do not start any Should until the full demo path works. If you are behind at 02:00, cut in this order: correcting values Locatan did return (keep filling empty ones), editable text sections, shared link, sources on click (keep the sources table).
+| Comments and notes on the map, sign-offs | Real-time editing, live cursors, permissions |
+| Measure tools (distance, area, elevation profile) | 3D view and building models |
+| Compare two plots side by side | Legal buildability and zoning |
+| The full 13-section site report (`docs/REPORT_SPEC.md`) | User accounts and payments |
+| | Any LLM-written text |
 
 ### Demo path
-1. Marta opens the map, centred on Lleida.
-2. She draws a plot on the edge of the city. The area appears.
-3. She picks the "apartment block" preset and tightens one rule.
-4. She clicks Analyse. Within a minute the checklist and report appear beside the map: "Meets 7 of 9 criteria, 1 deal-breaker failed".
-5. She clicks the failed flood line and sees its source, unit and confidence.
-6. She sees "Water connection · No data · Add value", picks "at the plot" and adds the note "seen on site". The line turns green and reads "Entered by Marta". In "Planning and legal" she types: "Check zoning at the ajuntament".
-7. She copies the project link. It opens in a second browser as her client, showing the same plot, checklist and note.
+1. Marta opens Smart Valley on a plot in Vallvidrera (Barcelona), satellite view.
+2. She clicks Draw plot, draws the plot, and the configure panel opens with its area.
+3. She keeps the characteristics, picks "Single-family", 2 floors.
+4. In Criteria she sees the defaults, makes Elevation a deal-breaker and lowers its red flag.
+5. "Finish & generate": in about 20 seconds the cards fill in, and the verdict turns to "Deal-breaker failed · deal-breaker: Elevation".
+6. She opens Elevation: the metric, what it means, the source, and the team-criteria line with her change marked.
+7. She opens the report, adds an introduction, and downloads the PDF for her client.
 
 ## 7. Business proposal (draft) [ASSUMPTION]
 - **Customer:** small architecture studios and small developers in Catalonia first.
 - **Model:** monthly subscription per team seat; students free.
-- **Costs:** most Locatan calls behind a report are free, so the cost per report is close to the LLM call.
+- **Costs:** the Locatan calls behind a report are free and cached, so a report costs close to nothing to produce.
 - **Expansion:** France next (Locatan has parcels and permits there), then other countries as Locatan's coverage grows.
 - **Why now:** verifiable, cited location data is newly available through one API.
 
 ## 8. Concept check
-Done with the Locatan mentor (Sat, about 17:00). Feedback: the idea is great; the open point was how we decide whether a plot is worth building on. Addressed by the user-defined criteria and code-based comparison in section 6. Still open: confirmation of the problem from an architect or building student.
+Done with the Locatan mentor (Sat, about 17:00). Feedback: the idea is great; the open point was how we decide whether a plot is worth building on. Addressed by the team's own criteria and code-based statuses in section 6. Still open: confirmation of the problem from an architect or building student.
 
 ## 9. Pitch seed
 - Problem: a first site analysis takes days of collecting data from many sources.
 - Evidence we have: the mentor's brief, and our own interviews that made us drop the renter idea. Evidence still needed: one architect or building student confirming the problem.
-- Line: "Draw the plot, get the report, every number cited."
-- Honesty as a feature: the report shows exactly what the data does not know, and the team closes those gaps in the same document.
+- Line: "Draw the plot, set your criteria, get the report, every number cited."
+- Honesty as a feature: the report shows exactly what the data does not know, and the criteria are visibly the team's own, not the law's.

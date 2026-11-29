@@ -1,44 +1,59 @@
-# SiteScout
+# Smart Valley
 
-Shared workspace where a small team (architect, client, engineer) evaluates a plot of land.
-Draw a plot on a map, get site checks against the team's own criteria plus a site analysis
-report, with every figure cited from the Locatan API. Locatan fills what it can; the people using
-the app fill in what it cannot (planning class, water and sewer connection, site visit) and
-correct what they know better. Gaps in the data are expected, not a bug. In these docs "the team"
-always means the users of a project (architect, client, engineer), never the developers.
+A workspace where a small team (architect, client, engineer) evaluates a plot of land. Draw a plot
+on a map, pick what to analyse, the building type and the team's own criteria, and get one result
+card per characteristic (good / look at / red flag / no data), a verdict and a PDF report, with
+every figure cited from the Locatan API. Locatan fills what it can; the people using the app fill
+in what it cannot and correct what they know better. Gaps in the data are expected, not a bug. In
+these docs "the team" always means the users of a project (architect, client, engineer), never
+the developers.
 Hackathon build: HackEPS 2026, Locatan track.
 **Hard deadline: Sun 29 Nov 2026, 11:00. Code freeze 09:00.**
 
-Read before working: `DESIGN.md` (product), `PLAN.md` (what to build, in what order),
-`docs/UI_SPEC.md` (layout, from `docs/sketch.png`), `docs/REPORT_SPEC.md` (the report document).
+Read before working: `DESIGN.md` (product), `PLAN.md` (status and what is next),
+`docs/UI_SPEC.md` (the screens), `docs/REPORT_SPEC.md` (result cards, criteria and the report).
+Field keys: `docs/locatan-fields.md`.
 
 ## Stack (do not change without asking)
 
 - **Backend:** Python 3.11+, FastAPI, httpx, pydantic v2, shapely, sqlite3 (stdlib). No ORM.
-- **Frontend:** TypeScript, React 18, Vite, Tailwind CSS, react-router, Leaflet + react-leaflet,
-  `@geoman-io/leaflet-geoman-free` (drawing), `@turf/turf` (area, centroid). No state library, no UI kit.
-- **LLM:** Gemini through the `google-genai` Python SDK. Model name comes from `GEMINI_MODEL` in `.env`.
-- **Deploy:** one Docker image. FastAPI serves the API and the built frontend (`frontend/dist`).
+- **Frontend:** TypeScript, React 19, Vite, Tailwind CSS 4, zustand (app state, saved to
+  localStorage), MapLibre GL, `@turf/turf` (area, centroid), `@react-pdf/renderer` (the report
+  PDF, loaded only when a report is opened). Hash routes, no router library. No UI kit.
+- **No LLM.** Every sentence the app shows is template text written by code from measurements.
+  Do not add an LLM or any other AI service without the user asking for it in chat.
+- **Deploy:** one Docker image (`Dockerfile`). FastAPI serves the API and the built frontend (`frontend/dist`).
 
 ## Layout
 
 ```
 backend/
-  app/main.py          FastAPI app, routes, static mount
-  app/locatan.py       the ONLY module that talks to Locatan
-  app/sampling.py      polygon -> sample points
-  app/rules.py         criteria engine (pure functions, no I/O)
-  app/report.py        builds the report document; the only module that calls the LLM
-  app/store.py         SQLite persistence
-  app/models.py        pydantic models = the data contract
-  fixtures/            cached Locatan responses + demo project (committed)
+  app/main.py            FastAPI app, routes, static files
+  app/locatan.py         the ONLY module that talks to Locatan (cache, retries, demo mode)
+  app/sampling.py        polygon -> sample points (pure, tested)
+  app/fields.py          which Locatan keys are fetched where; the team.* fields
+  app/measure.py         raw answers -> Measurement, aggregation over sample points, team values, plot area
+  app/criteria.py        the team's criteria: every threshold with its defaults per building type (pure, tested)
+  app/characteristics.py the 8 result cards, the report charts and the verdict (pure, tested)
+  app/rules.py           field-level rule engine and preset, used by the full analyse route (pure, tested)
+  app/analysis.py        fetch on a copy, merge, build cards; re-run after edits without refetching
+  app/store.py           SQLite: projects and the Locatan cache
+  app/models.py          pydantic models = the data contract
+  app/config.py          settings from backend/.env
+  fixtures/              saved Locatan answers for DEMO_MODE (committed)
   tests/
 frontend/src/
-  api.ts               typed client for /api
-  types.ts             mirrors backend/app/models.py
-  pages/               Landing, Workspace (map), Report
-  components/          TopBar, ChecksPanel, LayersPanel, MapCanvas, Toolbar, DiscussionPanel, ...
-docs/                  specs, sketch.png, locatan-fields.md
+  App.tsx, main.tsx      app shell
+  store.ts               all app state (zustand): projects, tabs, analysis flow, reports
+  lib/api.ts             the ONLY module that calls /api
+  lib/geocode.ts         address search (public geocoders, no keys)
+  lib/route.ts           hash routes
+  data/analysis.ts       characteristics, building types, result and criteria types (mirrors models.py)
+  data/reportData.ts     everything the PDF shows, built from a report
+  components/            TabBar, Dashboard, TopLeftBar, TopRightBar, LeftPanel, MapView, Toolbar, SearchBox, ...
+  components/analysis/   the analysis flow: start card, define plot, configure panel, generating overlay, detail panel
+  components/report/     report viewer (view / edit) and the PDF document
+docs/                    UI and report specs, locatan-fields.md
 ```
 
 ## Commands
@@ -51,60 +66,91 @@ pytest -q
 
 # frontend (Vite proxies /api to :8000)
 cd frontend && npm install && npm run dev
-npm run build && npx tsc --noEmit
+npm run build          # runs tsc -b, then vite build
 ```
+
+Build into a temporary folder (`npm run build -- --outDir <tmp> --emptyOutDir`) when only checking
+that it builds: a stale `frontend/dist` is served by the backend.
+
+## How a run works
+
+1. The plot, the analysis settings and every report live in the browser (zustand, localStorage).
+2. "Finish & generate" calls `POST /api/projects` (the drawn corners), `PUT /api/projects/{id}/criteria`
+   (building type and the team's criteria) and `POST /api/projects/{id}/results` (the ticked
+   characteristics). Each run makes a new backend project; Locatan answers are cached, so a re-run
+   of the same plot costs no Locatan call.
+3. The answer (cards, verdict, deal-breakers, area, charts) is stored on the report in the browser.
+   The PDF is built in the browser from it.
 
 ## Data contract (single source of truth: `backend/app/models.py`)
 
 ```
-Measurement { key, provider, label, value|null, unit, status, source, source_url, licence,
-              dataset_vintage, confidence, aggregate?: {min, max, mean, n}, replaces?: Measurement }
+Measurement   { key, provider, label, value|null, unit, status, grain, source, source_url, licence,
+                dataset_vintage, confidence, notes, aggregate?: {method, n, n_ok, min, max, mean, distinct},
+                replaces?: Measurement }
   status: ok | absent | out_of_coverage | failed | licence_restricted
-  provider: "locatan" | "team" | <other API>
-TeamValue   { key, value, unit, author, note, entered_at }
-Rule        { id, field_key, op: "<="|">="|"=="|"!="|"<"|">", threshold, kind: dealbreaker|preference, label }
-Check       { rule, measurement, result: pass|fail|unknown }
-Project     { id, name, polygon (GeoJSON), area_m2, preset, rules[], measurements{}, team_values{},
-              checks[], report, team_sections{planning_legal, site_visit}, annotations[], analysed_at }
-Annotation  { id, kind: note|comment, lat, lng, author, text, replies[], resolved, created_at }
+  provider: "locatan" | "team"
+TeamValue     { key, value, unit, author, note, entered_at }
+CharacteristicResult (camelCase) { id, status: good|look|flag|unknown, summary, metric, metricCaption,
+                meaning, rows: [label, value][], sourceLine, measurements[], layer?, criteria }
+Criteria      { thresholds: {key: number}, dealbreakers: id[] | null }   # only the team's changes
+Verdict       { level: all_met|look_at|dealbreaker_failed|not_enough_data, label, summary }
+ResultsResponse { results{id: CharacteristicResult}, verdict, dealbreakers[], area, charts, error }
+AreaSummary   { drawn: Measurement, stated: Measurement|null, note }
+Project       { id, name, polygon, area_m2, area, centroid, intent, criteria, dealbreakers, results,
+                results_verdict, charts, measurements, team_values, samples, rules, checks, ... }
 ```
 
-Change the contract in `models.py` first, then `types.ts`, in the same commit.
+Characteristics: `terrain, elevation, flood, electricity, water, road, land, protected`.
+Building types (`intent`): `single-family, semi-detached, small-block` (plus `house, extension,
+agricultural` kept for saved projects).
 
-**One document, several data APIs.** The report is a single document per project. Its figures
-may come from more than one API. Locatan is the primary provider (`provider: "locatan"`) and
+Change the contract in `models.py` first, then `frontend/src/data/analysis.ts` and
+`frontend/src/lib/api.ts`, in the same commit.
+
+**One document, several data APIs.** Locatan is the primary provider (`provider: "locatan"`) and
 must stay the main source: it is the sponsor's track. Any other data API gets its own module
 `backend/app/providers/<name>.py` that returns the same `Measurement` shape with its own
-`provider`, `source` and `source_url`. `report.py` and `rules.py` never care where a
-Measurement came from. Do not add a provider without the user asking for it in chat, and
-never use a second provider for a field Locatan already returns.
+`provider`, `source` and `source_url`. Do not add a provider without the user asking for it in
+chat, and never use a second provider for a field Locatan already returns.
 
-**The users are a provider too.** A member of the project team (someone using the app) can enter a value for any field: one Locatan
-leaves empty (`absent`, `failed`, `out_of_coverage`, or a field Locatan never has), or one the
-team knows better (for example after the site visit). It is stored in `Project.team_values`, never
-written over the Locatan data. When checks and the report run, a team value becomes a
-`Measurement` with `provider: "team"`, `status: "ok"`, `source: "Entered by <author>"`,
-`dataset_vintage: <entered_at date>`, `confidence: null`, `notes: <note>`, and `replaces` set to
-the Locatan Measurement it stands in for (null if there was none). Removing the team value brings
-the Locatan value back. Fields Locatan never returns use keys prefixed `team.` (list in
-`docs/REPORT_SPEC.md`); every other key must be a real Locatan key.
+**The users are a provider too.** A member of the project team can enter a value for any field:
+one Locatan leaves empty, or one the team knows better. It is stored in `Project.team_values`,
+never written over the Locatan data. When the cards run, a team value becomes a `Measurement` with
+`provider: "team"`, `status: "ok"`, `source: "Entered by <author>"`, `dataset_vintage: <entered_at
+date>`, `confidence: null`, `notes: <note>`, and `replaces` set to the Locatan Measurement it stands
+in for (null if there was none). Removing the team value brings the Locatan value back. Fields
+Locatan never returns use keys prefixed `team.` (list in `docs/REPORT_SPEC.md`). The backend and
+its routes do this today; no screen uses it yet (PLAN.md, Next).
+
+**The criteria are the team's own.** Every threshold lives in `criteria.THRESHOLDS`, with its
+default per building type; no threshold constant anywhere else. A project stores only what the
+team changed (`Project.criteria`). Each card carries a `criteria` sentence built from the values
+actually used, marking the ones the team changed.
 
 ## API
 
 ```
-POST /api/projects                  {name, polygon}      -> Project
-GET  /api/projects/{id}                                  -> Project
+GET  /api/health
+GET  /api/characteristics                                -> what the configure step can offer
+GET  /api/criteria/defaults?intent=                      -> every threshold with its default
+POST /api/projects                  {name?, vertices | polygon}          -> Project
+GET  /api/projects/{id}                                  -> Project (criteria included)
+PUT  /api/projects/{id}/criteria    {thresholds?, dealbreakers?, intent?} -> Project
+     partial; null = back to the default; re-runs cards, verdict and charts, no Locatan call
+POST /api/projects/{id}/results     {ids, intent, dealbreakers?}         -> ResultsResponse
+POST /api/projects/{id}/characteristics/{cid}  {intent}  -> one CharacteristicResult
+PUT  /api/projects/{id}/values/{key}  {value, unit?, author, note?}      -> Project (no refetch)
+DELETE /api/projects/{id}/values/{key}                   -> Project (back to the Locatan value)
 PUT  /api/projects/{id}             {rules?, team_sections?, name?, preset?}
-PUT  /api/projects/{id}/values/{key}  {value, unit?, author, note?}   -> Project (re-runs checks, no refetch)
-DELETE /api/projects/{id}/values/{key}                     -> Project (back to the Locatan value)
-POST /api/projects/{id}/analyse                          -> Project (fetch + checks + report)
-POST /api/projects/{id}/annotations ; PUT/DELETE /api/projects/{id}/annotations/{aid}
-GET  /api/geocode?q=                address search for the map (proxies Locatan geocode)
-GET  /api/fields                    fields that can be used in rules
-GET  /api/presets
+POST /api/projects/{id}/analyse                          -> Project (all report fields + rule checks)
+GET  /api/fields ; GET /api/presets
 ```
 
-Frontend routes: `/` (new plot), `/p/:id` (workspace), `/p/:id/report` (document, print-ready).
+The frontend uses `/projects`, `/projects/{id}/criteria`, `/projects/{id}/results` and
+`/criteria/defaults`. The others are ready for the Next items in PLAN.md.
+
+Frontend routes: `#/dashboard`, `#/project/:id`. The report opens in a viewer over the map.
 
 ## Locatan cheat sheet
 
@@ -113,7 +159,7 @@ Frontend routes: `/` (new plot), `/p/:id` (workspace), `/p/:id/report` (document
   `status, value, unit, source, source_url, dataset_vintage, confidence`.
 - `POST /v1/fetch/batch` `{locations:[{lat,lng}], fields:[...]}` — max 25 locations per call.
 - `GET /v1/meta/fields` (public), `GET /v1/catalog/fields`, `GET /v1/coverage/country?country=ES` — discovery, free.
-- `POST /v1/geocode` — address to coordinates, free. Used by the map search box (through our backend).
+- `POST /v1/geocode` — free. Not used by the app today: address search uses public geocoders in the browser.
 - `POST /v1/proximity` `{op:"nearest", origin:{lat,lng}, set:"@substations", mode:"straightline"}` — free in straight-line mode.
 - **Paid, never call without the user saying so in chat:** `/v1/enrich` (EUR 0.25), `/v1/search` and
   `/v1/parcels/search` (EUR 0.05/page), driving proximity (EUR 0.02), `/v1/agent`. Always pass `max_cost_eur_cents`.
@@ -123,35 +169,40 @@ Frontend routes: `/` (new plot), `/p/:id` (workspace), `/p/:id/report` (document
 
 ## Hard rules
 
-1. **No number without a citation.** Every figure shown in the UI or report comes from a
-   `Measurement` and renders with its source, unit, vintage and confidence reachable in one click.
-   A team-entered figure cites its author and date, and is always visibly marked as team-entered;
-   if it replaced a Locatan value, the Locatan value stays reachable in the same popover.
-2. **The LLM never produces or alters numbers.** It receives the finished check list and
-   measurements and writes prose only. Pass/fail is computed in `rules.py`. If the LLM call
-   fails or times out (10 s), fall back to the template text in `report.py`. The app must work with no LLM.
+1. **No number without a citation.** Every figure on a card, in the detail panel or in the PDF
+   comes from a `Measurement` or the sample points, and its card shows the source line (source
+   and vintage). A team-entered figure cites its author and date and is always visibly marked as
+   team-entered; if it replaced a Locatan value, the Locatan value stays reachable.
+2. **Text is written by code, never by a model.** Status, verdict and every sentence come from
+   `characteristics.py`, `criteria.py` and `rules.py`. Nothing invents a number.
 3. **Missing data is `unknown`, never a pass, until the team fills it in.** Any status other than
-   `ok` gives `unknown`. Every unknown is shown as an open item the team can fill ("No data · Add
-   value"), not as an error. The app never guesses a value to fill a gap.
+   `ok` gives `unknown`, whatever the criteria. Every unknown is shown as an open item ("No data"),
+   not as an error. The app never guesses a value to fill a gap.
 4. **Never state or imply that building is legally allowed.** Do not use the word "buildable".
    Verdict wording is fixed: "Meets all criteria" / "Meets criteria with points to look at" /
-   "Deal-breaker failed" / "Not enough data". Planning and zoning are team-filled, and a
-   team-entered planning class does not change this rule.
-5. **Secrets stay on the server.** Keys only in `backend/.env` (git-ignored). The browser never calls Locatan or Gemini.
+   "Deal-breaker failed" / "Not enough data". The criteria are the team's own, never presented as
+   planning or legal rules. Planning and zoning are team-filled, and a team-entered planning class
+   does not change this rule.
+5. **Secrets stay on the server.** The only key is `LOCATAN_API_KEY`, in `backend/.env`
+   (git-ignored). The browser never calls Locatan. It may call only the public, keyless services
+   it uses today: the geocoders in `lib/geocode.ts` and the basemap tiles in `MapView.tsx`.
 6. **Cache everything from Locatan** in SQLite keyed by (rounded lat/lng, field set). `DEMO_MODE=1`
    serves `fixtures/` with no network at all.
-7. **No dead controls.** A button that does nothing is not rendered. Scope is in `PLAN.md`; anything under "Won't" is not built, even as a stub.
+7. **No dead controls.** A button or tool that does nothing is not rendered. Anything under
+   "Won't" in PLAN.md is not built, even as a stub.
 8. The map is generic: the user can go anywhere and search any address. Data depth is only
-   promised for Catalonia. If Locatan returns `out_of_coverage`, say so in the UI; never
-   hard-code a city, and never block drawing outside Catalonia.
+   promised for Catalonia. Outside it, say so in the UI; never hard-code a city, and never block
+   drawing outside Catalonia.
 
 ## Working rules for Claude
 
-- Follow `PLAN.md` phase order. Do not start a Should item until the full demo path works end to end.
-- One task per session, small diffs, run `pytest -q` and `npx tsc --noEmit` before saying done.
+- Follow `PLAN.md`. Before the code freeze, only fix what breaks the demo path.
+- One task per session, small diffs. Run `pytest -q` and `npm run build` (or `tsc -b`) before saying done.
+- `git pull` before starting and after finishing.
 - Do not add dependencies, change the stack, or restructure folders without asking.
-- `rules.py` and `sampling.py` are pure and must have tests. UI components do not need tests.
-- Match `docs/UI_SPEC.md`. When the spec and the sketch disagree, the spec wins.
+- `sampling.py`, `criteria.py`, `characteristics.py` and `rules.py` are pure and must have tests.
+  UI components do not need tests.
+- Match `docs/UI_SPEC.md`.
 - Plain, boring code. No auth, no websockets, no background workers, no migrations framework.
 - Never run `git push --force`, never commit `.env`, never delete `fixtures/`.
 - If something in DESIGN.md is marked [UNVERIFIED] and the code depends on it, say so instead of guessing.

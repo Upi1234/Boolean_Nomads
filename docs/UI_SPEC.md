@@ -1,84 +1,124 @@
-# UI spec (from docs/sketch.png)
+# UI spec
 
-Desktop only, min width 1280px. Light theme, white panels, 1px grey borders, system/Inter
-font, one accent blue (#2563EB). Status colours: green #16A34A, amber #D97706, red #DC2626,
-grey #9CA3AF. Status is always shown as dot + word, never colour alone.
+The screens as built (frontend designs: Paper file "Smart valley", pages "App shell" and
+"Analysis flow"). Desktop first. Light theme, grey floating panels over a full-screen map. Status
+is always shown as dot + word, never colour alone:
 
-## Workspace `/p/:id`: three columns under a top bar
+| Status | Word | Dot |
+|---|---|---|
+| good | Good | #2E9E5B |
+| look | Look at | #E3A008 |
+| flag | Red flag | #D64545 |
+| unknown | No data | #9E9E9E |
+
+Verdict chips use the fixed wording of CLAUDE.md rule 4 (the chip shortens "Meets criteria with
+points to look at" to "Points to look at"). Never "buildable".
+
+## App shell
 
 ```
-+--------------------------------------------------------------------------------+
-| logo  Projects / Plot name   [ verdict pill ]   [Map | Report]   names  [Share] |
-+--------------+----------------------------------------------+------------------+
-| Site checks  |                                              | Discussion       |
-|  check rows  |                 MAP                          |  selected thread |
-|--------------|        polygon + area badge                  |  or list of all  |
-| Criteria     |        note and comment pins                 |------------------|
-|  (edit)      |                                              | Team sections    |
-|--------------|                                              |  Planning/legal  |
-| Map layers   |        [ bottom toolbar ]                    |  Site visit      |
-+--------------+----------------------------------------------+------------------+
-   280px                     flexible                               320px
++------------------------------------------------------------------------------------+
+| [Dashboard] [Project tab ●] [Project tab ●] [+]                       (tab bar)     |
++------------------------------------------------------------------------------------+
+| [project card]                                            [avatar  zoom %  Share]   |
+|                                                                                    |
+|                         MAP (full screen)                     [configure panel /    |
+|                    plot outline, result layer                  detail panel]        |
+|                                                                                    |
+| (i)                     [ bottom toolbar ]                              [Map/Sat]   |
++------------------------------------------------------------------------------------+
 ```
 
-### Top bar
-- Breadcrumb "Projects / <name>", name editable inline.
-- Verdict pill, text from the fixed list in CLAUDE.md rule 4. The sketch says "Buildable with
-  conditions": do NOT use that wording.
-- Tabs Map | Report (Report goes to `/p/:id/report`).
-- Share: copies the project URL, shows "Link copied".
-- No accounts. First visit asks "Your name?" once and stores it in localStorage; it is used
-  as author on notes and comments and shown as an initial in a circle.
+- **Tab bar:** the Dashboard tab, then one tab per open project with its verdict dot. "+" or
+  Ctrl+T opens a new project at the Start analysis card; Ctrl+W closes a tab (the project stays on
+  the Dashboard); Ctrl+Tab cycles. Projects, tabs and reports are saved in the browser.
+- **Dashboard** (`#/dashboard`): "Analyses", one card per project (plot outline, verdict chip),
+  and "New analysis".
+- **Project card** (top left, while the left column is closed): project name (rename inline),
+  location line with the project's plots, search, and the left-column toggle (Ctrl+\\).
+- **Top right:** avatar, zoom menu (zoom in / out, zoom to plot, zoom to Catalonia), Share (copies
+  the page URL, "Copied"). Projects live in one browser today, so the link only reopens the
+  project there (PLAN.md, Next).
+- **Search:** address and place search with recent searches. Public geocoders, called from the
+  browser, no keys (CartoCiudad, ICGC, Photon, Nominatim, Catastro).
+- **Map:** MapLibre GL. Satellite imagery (Esri) by default; the bottom-right switch toggles the
+  OpenStreetMap street map. Always 2D, top-down.
+- **Coverage banner:** after a search outside Catalonia: "Land analysis is available in
+  Catalonia for now. You can still explore the map." Drawing is never blocked.
 
-### Left: Site checks (the criteria checklist)
-- Header "Site checks", "<n> checks, updated <time>", and an Analyse / Re-run button.
-- One row per Check, as in the sketch: status dot, label, status word on the right
-  (pass = "Good", preference fail = "Look at", deal-breaker fail = "Red flag", unknown = "No data"),
-  second line = measured value in words, third line in small grey = source and vintage.
-- Click a row: it highlights and a popover shows value, unit, condition, source link, confidence.
-- Every row can take a team value. A "No data" row shows "Add value" inline; any other row has
-  "Edit value" in its popover. The input matches the field (number with unit, or a choice list),
-  plus an optional note ("where did this come from?"). Saving calls `PUT /api/projects/{id}/values/{key}`,
-  the row re-checks at once without refetching, and its source line reads
-  "Entered by <name> · <date>" with a small "Team" tag. If it replaced a Locatan value, the popover
-  shows that value and its source, and a "Remove team value" button that brings it back.
-- Header count includes open items: "<n> checks · <k> to fill in". Open items are a normal state
-  of a project, not an error: grey, never red.
-- "Edit criteria" opens the rule list: per rule a threshold input, a deal-breaker/preference
-  toggle and an on/off switch. Preset dropdown on top. Saving re-runs the checks locally in the
-  backend without refetching Locatan.
+## Left column (300 px)
 
-### Left: Map layers
-- Toggles: Satellite (PNOA orthophoto WMS), Slope (our coloured sample cells inside the plot,
-  with the 4-band legend from the sketch and an opacity slider), Flood zones (public WMS, only
-  if verified in Phase 4). A toggle whose layer is not built is not rendered.
+Project header, then two collapsible sections:
 
-### Centre: map
-- Leaflet. Base: OpenStreetMap tiles; Satellite toggle swaps to PNOA.
-- Polygon in accent blue with draggable vertices while editing; area badge at the centroid ("1,043 m2").
-- Pins: yellow sticky note (text + author) and comment bubble (initial + reply count).
-- Bottom centre floating toolbar. Only these tools: Select (V), Draw plot (D), Note (N), Comment (C).
-  Photo, Doc, Measure, House, Actions and the 3D button from the sketch are NOT built.
-- Scale bar bottom left, zoom buttons top right.
+- **Reports**, one per plot, newest first. A row shows the title and the verdict dot, or
+  "Generating…". Menu (⋯ or right-click): Open, Download PDF, Edit, Delete report. The selected
+  report lists its result cards under it, riskiest first: status dot, title, one-line summary.
+  Clicking a card shows that report on the map, opens the detail panel and its map layer; again
+  closes it. When Locatan did not answer, an amber note says so above the cards.
+- **Plots:** name (rename inline), drawn area "≈ 1,200 m²". Menu: Rename, Zoom to, Re-run
+  analysis, Delete.
 
-### Right: Discussion + team sections
-- Comment selected: its thread (author, time, text), reply box, Resolve button.
-  Nothing selected: list of all notes and comments, newest first.
-- No @mentions, no attachments, no live sync. The panel refetches the project every 15 s and on focus.
-- Below: "Planning and legal" and "Site visit", same data as report sections 2 and 11.
-  Planning and legal holds the team values of section 2 (planning class, permitted use, maximum
-  height, setback) above its textarea. Both textareas have a Save state.
-- Sign-off chips and Go / No-go buttons from the sketch are a Could item. Do not build unless PLAN.md says so.
+## Bottom toolbar
 
-## Landing `/`
-Generic map, not tied to any city. Opens on all of Catalonia (centre 41.8, 1.6, zoom 8).
-A centred card holds: address search box (calls `/api/geocode`, flies to the result at zoom 17),
-project name input, and a "Draw your plot" button that is enabled from zoom 15 upwards
-("Zoom in to draw" below that). After the polygon closes: POST /api/projects, go to `/p/:id`.
-Also a link "Open the demo project". The same search box sits top left on the workspace map.
+Select / Hand (V, H), Draw plot (P), Measure (distance, area, elevation profile), Comment (C),
+Note (N). Draw plot runs the analysis flow. Measure, Comment, Note and Hand are not wired yet:
+per rule 7 they must be built or hidden (PLAN.md).
+
+## Analysis flow
+
+1. **Start card:** "Draw plot", "Full analysis available in Catalonia · about 20 seconds".
+2. **Define your plot** (card while drawing): click the corners; the ring closes on the first
+   point, a double-click or "Finish plot"; Backspace removes the last corner.
+3. **Configure panel** (480 px, right): steps on the left (a horizontal stepper below 1280 px),
+   each ticked when done. Footer: "<n> of 8 selected · about <s> s", Back, Next, and on Review
+   "Finish & generate" (disabled with a hint until the steps are complete and the criteria valid).
+   Header: help, "Reset choices", close.
+   - **Plot:** area, perimeter, corners; "Redraw plot".
+   - **What to analyse:** the 8 characteristic cards (title, description, source on hover),
+     Select all / Clear. Protected areas is off by default.
+   - **Building intent:** house type (Single-family, Semi-detached, Small block), floors (1–3),
+     approximate footprint (optional slider, 60–400 m²).
+   - **Criteria:** "Your team's own thresholds for good, look at and red flag, and which results
+     are deal-breakers. They are not planning or legal rules." One card per ticked characteristic:
+     a Deal-breaker switch (not on Land cover) and its thresholds as number inputs, prefilled with
+     the house type's defaults. A changed value is outlined and reads "Changed by the team ·
+     default 12%". Errors show under the field ("Can't be lower than the good threshold (40%)").
+     Water & sewer and Land cover have no thresholds and say why. "Reset to defaults" appears once
+     something changed. Without a house type: "Choose the house type".
+   - **Review:** plot, what to analyse, building intent, and "Criteria (the team's own, not legal
+     rules)": thresholds (defaults / n changed / n to fix) and the deal-breakers. Each block has Edit.
+4. **Generating:** a scan animation over the plot; the result cards resolve one by one (about
+   700 ms each), the last one waits for the backend's answer. The report row says "Generating…".
+5. **Results:** the cards in the left column and the verdict dot on the report, tab and plot.
+
+## Detail panel (340 px, right)
+
+Title, star, close. The metric in large type with its caption and status badge; "What this means
+for building a house"; the rows; "Team criteria · not a planning or legal rule" with the card's
+criteria line; the source line; "Comment on this" and Show / Hide layer (only when the card has a
+layer).
+
+## Report viewer (over the map)
+
+- **View:** the PDF itself (see REPORT_SPEC.md), with Edit and Download PDF.
+- **Edit:** panes for the title, introduction and notes; one per characteristic (a note under it,
+  or leave it out of the PDF); Charts (slope classes, elevation of the sample points, distances;
+  a chart is unavailable when its characteristic is out or the run had no data for it).
+  "Analysis values are read-only."
 
 ## States that must exist
-- Analysing: skeleton rows in Site checks, "Fetching data for 12 sample points...", under a minute.
-- Locatan error or out of coverage: banner with the reason and a Retry button; checks show
-  "No data · Add value", so the team can still complete the project by hand.
-- Empty project (no analysis yet): Site checks shows the preset rules in grey with an Analyse button.
+
+- Locatan did not answer: the cards say "No data" and the report carries "run the analysis again
+  in a minute"; the run never fails silently.
+- Backend down: "The analysis server is not reachable. Is the backend running?"
+- Outside Catalonia: the coverage banner; cards come back "No data" rather than guessed values.
+- Old reports (before real data or criteria) open without figures or criteria lines, never with
+  made-up ones.
+
+## Next (not built)
+
+- Team values: "No data · Add value" on a card, "Edit value" in the detail panel, a "Team" tag and
+  "Entered by <name> · <date>" (the backend routes exist).
+- Planning and legal / Site visit text boxes.
+- Projects saved on the server, so the Share link opens the same project for the whole team.
+- Comments and notes on the map with threads, and sign-offs (`RightPanel.tsx` exists, not rendered).

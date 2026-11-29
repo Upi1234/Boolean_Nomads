@@ -1,4 +1,4 @@
-"""The data contract. frontend/src/types.ts mirrors this file: change both in the same commit."""
+"""The data contract. frontend/src/data/analysis.ts and lib/api.ts mirror this file: change them in the same commit."""
 
 from __future__ import annotations
 
