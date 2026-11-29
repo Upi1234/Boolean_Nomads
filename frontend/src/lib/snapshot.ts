@@ -1,10 +1,23 @@
 import { bbox } from '@turf/turf'
 import { plotPolygon, type LngLat } from '../data/analysis'
+import type * as maplibregl from 'maplibre-gl'
 import { mapHandle } from './mapHandle'
 
 const OUT_W = 640
 const OUT_H = 360
 const IDLE_TIMEOUT_MS = 4000
+/** Result layers (lib/analysisMap.ts): hidden while capturing, so the cover shows the plain plot. */
+const RESULT_LAYERS = ['an-result-fill', 'an-result-line', 'an-result-dash', 'an-result-pt']
+
+function waitFor(map: maplibregl.Map, event: 'idle' | 'moveend') {
+  return new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, IDLE_TIMEOUT_MS)
+    map.once(event, () => {
+      clearTimeout(t)
+      resolve()
+    })
+  })
+}
 
 /**
  * Fits the map to the plot, waits for the tiles, then crops the canvas around the plot into a
@@ -16,17 +29,19 @@ export async function capturePlotSnapshot(vertices: LngLat[]): Promise<string | 
   const poly = plotPolygon(vertices)
   if (!map || !poly) return null
   const [w, s, e, n] = bbox(poly)
-  // Cancels any camera animation (e.g. the analysis flow framing the plot) before fitting.
-  map.stop()
-  map.fitBounds([w, s, e, n], { padding: 120, maxZoom: 19, duration: 0 })
-  await new Promise<void>((resolve) => {
-    const t = setTimeout(resolve, IDLE_TIMEOUT_MS)
-    map.once('idle', () => {
-      clearTimeout(t)
-      resolve()
-    })
-    map.triggerRepaint()
-  })
+  // Let the results view finish framing the plot, and keep the user's view: only a plot that is
+  // not fully on screen is fitted first.
+  if (map.isMoving()) await waitFor(map, 'moveend')
+  const { clientWidth: vw, clientHeight: vh } = map.getContainer()
+  const onScreen = [map.project([w, n]), map.project([e, s])].every((p) => p.x >= 0 && p.y >= 0 && p.x <= vw && p.y <= vh)
+  if (!onScreen) map.fitBounds([w, s, e, n], { padding: 120, maxZoom: 19, duration: 0 })
+  // The cover shows the plain plot: the result layers (e.g. "every result" after a run) are
+  // hidden for the capture and put back right after.
+  const hidden = RESULT_LAYERS.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none')
+  for (const id of hidden) map.setLayoutProperty(id, 'visibility', 'none')
+  const idle = waitFor(map, 'idle')
+  map.triggerRepaint()
+  await idle
 
   try {
     const src = map.getCanvas()
@@ -78,5 +93,7 @@ export async function capturePlotSnapshot(vertices: LngLat[]): Promise<string | 
     return out.toDataURL('image/jpeg', 0.8)
   } catch {
     return null
+  } finally {
+    for (const id of hidden) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'visible')
   }
 }

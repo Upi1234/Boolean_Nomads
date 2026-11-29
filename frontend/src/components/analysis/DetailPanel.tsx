@@ -81,6 +81,8 @@ export function DetailPanel() {
           <div className="text-ui-fg-muted text-[11px]/3.5">{r.sourceLine}</div>
         </div>
 
+        <p className="text-ui-fg-muted text-[11px]/3.5">Click the plot on the map to see every result at once.</p>
+
         {/* "Comment on this" comes back with comments on the map (PLAN.md, Next). */}
         {r.layer && (
           <button

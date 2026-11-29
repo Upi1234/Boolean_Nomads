@@ -5,9 +5,21 @@ import type { Feature, Geometry } from 'geojson'
 
 type PaddingOptions = { top: number; bottom: number; left: number; right: number }
 import { bbox, featureCollection, lineString } from '@turf/turf'
-import { DASHBOARD, leftInsetOf, useApp, type Analysis } from '../store'
+import { DASHBOARD, leftInsetOf, useApp, type Analysis, type Report } from '../store'
 import { setLeftInset } from './mapHandle'
-import { formatDrawnArea, formatLength, plotPolygon, plotStats, type CharacteristicId, type LngLat, type ResultLayer } from '../data/analysis'
+import {
+  RESULTS_ORDER,
+  charById,
+  formatDrawnArea,
+  formatLength,
+  plotPolygon,
+  plotStats,
+  type CharacteristicId,
+  type LayerProps,
+  type LngLat,
+  type ResultLayer,
+} from '../data/analysis'
+import { statusStyleOf } from '../data/reportData'
 
 /** The backend's map layer for a result of the current report (null: none to show). */
 function resultLayer(reportId: string | null, id: CharacteristicId): ResultLayer | null {
@@ -28,6 +40,8 @@ const FIT_MS = 900
  *  not counted here: it is the map's own left padding (setLeftInset), which fits add to. */
 const CONFIGURE_W = 480
 const DETAIL_W = 340
+/** The "all results" card beside the plot (w-60 + its offset). */
+const SUMMARY_W = 256
 const EDGE = 12
 const GAP = 80
 
@@ -121,6 +135,77 @@ function resultLabel(kind: 'distance' | 'substation' | 'tag', text: string) {
   return { html: `<div class="py-0.5 px-1.5 rounded-sm bg-[#FFFFFFE6] whitespace-nowrap font-semibold text-black text-[11px]/3.5">${esc(text)}</div>`, anchor: 'left' as const, offset: [6, 0] as [number, number] }
 }
 
+/* ---------- Every result at once (clicking the plot) ---------- */
+
+/** Slope cell colours (backend characteristics.SLOPE_FILLS), for the legend. */
+const SLOPE_LEGEND: [string, string][] = [
+  ['#7CC49A', '0–8%'],
+  ['#E9D27A', '8–15%'],
+  ['#EBA55E', '15–25%'],
+  ['#D96B6B', '>25%'],
+]
+
+/**
+ * All result layers in one: the slope cells stay the coloured base; flood and Natura 2000 cells
+ * become outlines on top (filled, they would mix with the slope colours). Only the elevation
+ * labels are kept: the other tags sit on the plot's centre and the summary card replaces them.
+ */
+function overviewLayer(report: Report): { layer: ResultLayer; has: Set<CharacteristicId> } {
+  const features: ResultLayer['features']['features'] = []
+  const labels: ResultLayer['labels'] = []
+  const has = new Set<CharacteristicId>()
+  for (const id of RESULTS_ORDER) {
+    const layer = report.results?.[id]?.layer
+    if (!layer || !report.queue.includes(id)) continue
+    for (const f of layer.features.features) {
+      if (id === 'terrain') features.push(f)
+      else if (id === 'flood' || id === 'protected') {
+        const p: LayerProps = f.properties ?? {}
+        features.push({ ...f, properties: { ...p, fillOpacity: 0, width: id === 'flood' ? 2 : p.width } })
+      } else continue
+      has.add(id)
+    }
+    if (id === 'elevation') labels.push(...layer.labels)
+  }
+  return { layer: { features: featureCollection(features) as ResultLayer['features'], labels }, has }
+}
+
+/** The card beside the plot: one row per result (click one for its details) and a legend. */
+function summaryCard(report: Report, has: Set<CharacteristicId>, onPick: (id: CharacteristicId) => void) {
+  const card = document.createElement('div')
+  card.className =
+    '[font-synthesis:none] antialiased flex flex-col w-60 p-1.5 rounded-[10px] bg-white [box-shadow:#0000002E_0px_0px_0.5px,#0000001A_0px_3px_8px,#0000001A_0px_1px_3px] text-xs/4 cursor-default'
+  const rows = RESULTS_ORDER.filter((id) => report.queue.includes(id))
+    .map((id) => {
+      const r = report.results?.[id]
+      const st = statusStyleOf(id, r)
+      return `<button type="button" data-id="${id}" title="${esc(charById(id).title)} · ${esc(st.label)}: show only this result" class="flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left cursor-pointer hover:bg-[#F3F3F3]">
+        <span class="size-2 rounded-full shrink-0" style="background-color:${st.dot}" aria-label="${esc(st.label)}"></span>
+        <span class="grow min-w-0 truncate text-[#3D3D3D]">${esc(charById(id).title)}</span>
+        <span class="shrink-0 whitespace-nowrap font-semibold text-black">${esc(r ? r.metric : 'No data')}</span>
+      </button>`
+    })
+    .join('')
+  const legend = [
+    ...(has.has('terrain')
+      ? [`<div class="flex items-center gap-1.5 flex-wrap">Slope ${SLOPE_LEGEND.map(([c, t]) => `<span class="inline-flex items-center gap-1"><span class="size-2 rounded-[2px]" style="background-color:${c}"></span>${t}</span>`).join('')}</div>`]
+      : []),
+    ...(has.has('flood') ? ['<div class="flex items-center gap-1.5"><span class="w-3 h-0.5 bg-[#2563EB]"></span>River flood zone</div>'] : []),
+    ...(has.has('protected') ? ['<div class="flex items-center gap-1.5"><span class="w-3 border-t-[1.5px] border-dashed border-[#D64545]"></span>Natura 2000</div>'] : []),
+  ]
+  card.innerHTML = `<div class="px-2 pt-1 pb-1 font-semibold text-black text-[11px]/3.5">All results · click one for details</div>
+    ${rows}
+    ${legend.length ? `<div class="flex flex-col gap-1 mt-1 pt-1.5 px-2 pb-1 border-t border-[#F0F0F0] text-[#8C8C8C] text-[10px]/3">${legend.join('')}</div>` : ''}`
+  // Clicks stay on the card: the map underneath must not read them as a click on the plot.
+  for (const type of ['mousedown', 'mouseup', 'click', 'dblclick', 'pointerdown', 'touchstart'])
+    card.addEventListener(type, (e) => e.stopPropagation())
+  card.addEventListener('click', (e) => {
+    const id = (e.target as HTMLElement).closest('button')?.dataset.id as CharacteristicId | undefined
+    if (id) onPick(id)
+  })
+  return card
+}
+
 /* ---------- Camera ---------- */
 
 function stagePadding(a: Analysis): PaddingOptions | null {
@@ -130,7 +215,7 @@ function stagePadding(a: Analysis): PaddingOptions | null {
     case 'generating':
       return { top: 180, bottom: 180, left: GAP, right: GAP }
     case 'results':
-      return { top: 180, bottom: 220, left: GAP, right: a.selectedResultId ? EDGE + DETAIL_W + GAP : GAP }
+      return { top: 180, bottom: 220, left: GAP, right: a.selectedResultId ? EDGE + DETAIL_W + GAP : a.overview ? SUMMARY_W + GAP : GAP }
     default:
       return null
   }
@@ -208,11 +293,26 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
       }
 
       // Selected result's layer (board 4).
-      const layerChanged = !prev || prev.selectedResultId !== a.selectedResultId || prev.layerVisible !== a.layerVisible || prev.vertices !== a.vertices || prev.stage !== a.stage
+      const layerChanged =
+        !prev ||
+        prev.selectedResultId !== a.selectedResultId ||
+        prev.layerVisible !== a.layerVisible ||
+        prev.overview !== a.overview ||
+        prev.reportId !== a.reportId ||
+        prev.vertices !== a.vertices ||
+        prev.stage !== a.stage
       if (layerChanged) {
         clearLabels()
-        const layer = a.stage === 'results' && a.layerVisible && a.selectedResultId ? resultLayer(a.reportId, a.selectedResultId) : null
+        // Every result at once (the plot was clicked), or the one selected result.
+        const report = a.stage === 'results' && a.overview ? useApp.getState().reports.find((r) => r.id === a.reportId) : undefined
+        const overview = report?.results ? overviewLayer(report) : null
+        const layer = overview ? overview.layer : a.stage === 'results' && a.layerVisible && a.selectedResultId ? resultLayer(a.reportId, a.selectedResultId) : null
         src(map, 'an-result').setData(layer?.features ?? EMPTY)
+        if (overview && report && poly) {
+          const [, s, e, n] = bbox(poly)
+          const card = summaryCard(report, overview.has, (id) => useApp.getState().selectResult(id))
+          labels.push(new maplibregl.Marker({ element: card, anchor: 'left', offset: [16, 0] }).setLngLat([e, (s + n) / 2]).addTo(map))
+        }
         for (const l of layer?.labels ?? []) {
           const { html, anchor, offset } = resultLabel(l.kind, l.text)
           labels.push(new maplibregl.Marker({ element: el(html), anchor, offset }).setLngLat(l.at).addTo(map))
@@ -226,7 +326,7 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
 
       // Frame the plot beside the open panels whenever the layout changes.
       const padding = stagePadding(a)
-      const fitKey = `${a.stage}|${a.reportId}|${a.stage === 'results' ? !!a.selectedResultId : ''}`
+      const fitKey = `${a.stage}|${a.reportId}|${a.stage === 'results' ? `${!!a.selectedResultId}|${a.overview}` : ''}`
       if (padding && poly && fitKey !== lastFitKey && !restored) {
         // The column may be opening in this same update (Generate report): take its padding
         // now, without moving the view, so this fit frames the plot beside it and the column's
@@ -256,6 +356,16 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
       e.preventDefault()
       closePlot()
     }
+    // Results: a click on the plot shows every result at once (again: back to the outline).
+    const onPlotClick = () => {
+      if (useApp.getState().analysis.stage === 'results') useApp.getState().toggleOverview()
+    }
+    const onPlotEnter = () => {
+      if (useApp.getState().analysis.stage === 'results') map.getCanvas().style.cursor = 'pointer'
+    }
+    const onPlotLeave = () => {
+      if (useApp.getState().analysis.stage === 'results') map.getCanvas().style.cursor = ''
+    }
     const onMove = (e: maplibregl.MapMouseEvent) => {
       cursor = [e.lngLat.lng, e.lngLat.lat]
       if (useApp.getState().analysis.stage === 'drawing') drawRubber()
@@ -271,6 +381,9 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
     }
 
     map.on('click', onClick)
+    map.on('click', 'an-plot-fill', onPlotClick)
+    map.on('mouseenter', 'an-plot-fill', onPlotEnter)
+    map.on('mouseleave', 'an-plot-fill', onPlotLeave)
     map.on('dblclick', onDblClick)
     map.on('mousemove', onMove)
     window.addEventListener('keydown', onKey)
@@ -283,6 +396,9 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
     return () => {
       unsub()
       map.off('click', onClick)
+      map.off('click', 'an-plot-fill', onPlotClick)
+      map.off('mouseenter', 'an-plot-fill', onPlotEnter)
+      map.off('mouseleave', 'an-plot-fill', onPlotLeave)
       map.off('dblclick', onDblClick)
       map.off('mousemove', onMove)
       window.removeEventListener('keydown', onKey)

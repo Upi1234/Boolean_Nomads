@@ -98,6 +98,8 @@ export interface Analysis {
   selectedResultId: CharacteristicId | null
   /** The selected result's map layer is shown ("Show layer" toggles it). */
   layerVisible: boolean
+  /** Every result on the map at once (clicking the plot); off while one result is selected. */
+  overview: boolean
   starred: CharacteristicId[]
   /** The saved plot this analysis runs on (null: a newly drawn plot, not saved yet). */
   plotId: string | null
@@ -219,6 +221,7 @@ const freshAnalysis = (): Analysis => ({
   startedAt: null,
   selectedResultId: null,
   layerVisible: false,
+  overview: false,
   starred: [],
   plotId: null,
   reportId: null,
@@ -547,6 +550,8 @@ interface AppState {
   backToConfigure: () => void
   selectResult: (id: CharacteristicId | null) => void
   toggleResultLayer: () => void
+  /** Every result on the map at once, or back to the outline (results stage only). */
+  toggleOverview: () => void
   toggleStar: (id: CharacteristicId) => void
   exitAnalysis: () => void
 }
@@ -579,6 +584,7 @@ export const useApp = create<AppState>()(
             reportId: r.id,
             selectedResultId: null,
             layerVisible: false,
+            overview: false,
           },
         }))
       }
@@ -711,7 +717,7 @@ export const useApp = create<AppState>()(
           if (s.analysis.reportId !== reportId || s.analysis.stage !== 'results') showReportOnMap(r)
           if (get().analysis.reportId !== reportId) return // busy drawing or generating: leave it
           const hasLayer = !!r.results?.[id]?.layer
-          set((s2) => ({ analysis: { ...s2.analysis, selectedResultId: again ? null : id, layerVisible: !again && hasLayer } }))
+          set((s2) => ({ analysis: { ...s2.analysis, selectedResultId: again ? null : id, layerVisible: !again && hasLayer, overview: false } }))
         },
 
         setViewerMode: (mode) => set((s) => (s.viewer ? { viewer: { ...s.viewer, mode } } : {})),
@@ -969,6 +975,7 @@ export const useApp = create<AppState>()(
                 startedAt: report.startedAt,
                 selectedResultId: null,
                 layerVisible: false,
+                overview: false,
                 plotId,
                 reportId: report.id,
               },
@@ -1044,6 +1051,7 @@ export const useApp = create<AppState>()(
                   reportId: previous.id,
                   selectedResultId: null,
                   layerVisible: false,
+                  overview: true,
                 },
                 reports: s.reports.filter((x) => x.id !== r.id).map((x) => (x.id === previous.id ? { ...x, rerunError: r.error } : x)),
                 selectedReportId: previous.id,
@@ -1057,7 +1065,8 @@ export const useApp = create<AppState>()(
               ? { ...existing, vertices: r.vertices, area: m2, verdict }
               : { id: r.plotId, name: r.plotName, vertices: r.vertices, area: m2, verdict, createdAt: Date.now() }
             return {
-              analysis: { ...a, stage: 'results' },
+              // The finished run opens with every result on the map (the plot is not a bare outline).
+              analysis: { ...a, stage: 'results', overview: true, selectedResultId: null, layerVisible: false },
               // Replaces the plot's previous report.
               reports: s.reports
                 .filter((x) => x.plotId !== r.plotId || x.id === r.id)
@@ -1068,10 +1077,18 @@ export const useApp = create<AppState>()(
           }),
 
         backToConfigure: () =>
-          set((s) => ({ analysis: { ...s.analysis, stage: 'configure', configStep: 'what', selectedResultId: null, layerVisible: false } })),
+          set((s) => ({ analysis: { ...s.analysis, stage: 'configure', configStep: 'what', selectedResultId: null, layerVisible: false, overview: false } })),
 
         // Selecting a result shows its map layer and opens the detail panel.
-        selectResult: (id) => set((s) => ({ analysis: { ...s.analysis, selectedResultId: id, layerVisible: id !== null } })),
+        selectResult: (id) => set((s) => ({ analysis: { ...s.analysis, selectedResultId: id, layerVisible: id !== null, overview: false } })),
+
+        // Clicking the plot: every result at once. Again (with nothing selected) goes back to the outline.
+        toggleOverview: () =>
+          set((s) => {
+            const a = s.analysis
+            if (a.stage !== 'results') return {}
+            return { analysis: { ...a, overview: a.selectedResultId ? true : !a.overview, selectedResultId: null, layerVisible: false } }
+          }),
 
         toggleResultLayer: () => set((s) => ({ analysis: { ...s.analysis, layerVisible: !s.analysis.layerVisible } })),
 
@@ -1093,6 +1110,7 @@ export const useApp = create<AppState>()(
                 stage: null,
                 selectedResultId: null,
                 layerVisible: false,
+                overview: false,
                 closed: s.analysis.vertices.length >= 3,
                 reportId: cancelled ? null : s.analysis.reportId,
               },

@@ -217,6 +217,9 @@ function ResultCards({ report }: { report: Report }) {
         )
       })}
       </ul>
+      {Object.keys(results).length > 0 && (
+        <p className="px-3 pt-1 text-ui-fg-muted text-[11px]/3.5">Click the plot on the map to see every result on it at once.</p>
+      )}
     </div>
   )
 }

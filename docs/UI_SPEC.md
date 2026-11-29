@@ -97,6 +97,12 @@ back once they do something (rule 7; PLAN.md, Next).
 4. **Generating:** a scan animation over the plot; the result cards resolve one by one (about
    700 ms each), the last one waits for the backend's answer. The report row says "Generating…".
 5. **Results:** the cards in the left column and the verdict dot on the report, tab and plot.
+6. **On the map:** a finished run opens with every result on the map (clicking the plot later does the same): the slope cells as the coloured
+   base, flood and Natura 2000 cells as outlines on top (filled, they would mix with the slope
+   colours), the elevation low / high labels, and a card beside the plot with one row per result
+   (status dot, name, metric) and a legend. Clicking a row (or a card in the left column) shows
+   only that result and opens its detail panel; clicking the plot again shows all of them, and
+   once more goes back to the plain outline. The plot shows a pointer cursor in this stage.
 
 ## Detail panel (340 px, right)
 
