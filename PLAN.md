@@ -22,24 +22,36 @@ Rule until the freeze: only fix what breaks the demo path (DESIGN.md section 6).
   sources), edit mode, download.
 - Gemini / any LLM: removed from the plan and the settings. All text is written by code.
 
-## Open issues against the hard rules (decide before the freeze: fix or hide)
+## Fixed before the freeze
 
-1. **Dead controls (rule 7):** Measure (distance, area, elevation profile), Comment, Note and Hand
-   in the bottom toolbar only highlight; they do nothing. Hide them, or build them after the freeze.
-2. **Hard-coded place (rule 8):** the configure panel's Plot and Review steps always say
-   "Location: Vallvidrera" (`ConfigurePanel.tsx`). Use the project's location, or drop the row.
-3. **Share** copies a link that only reopens the project in the same browser. Fine for the demo
+- Invented seed comments (with a made-up €18,000) no longer reach the PDF; removed from saved
+  projects too.
+- Start card no longer says "check if you can build on it" (rule 4).
+- Toolbar shows only Select and Draw plot; Measure, Comment, Note, Hand and the detail panel's
+  "Comment on this" are hidden until they work (rule 7).
+- "Location" in the flow is the drawn plot's coordinates, not a hard-coded "Vallvidrera" (rule 8);
+  the first project is "Untitled analysis" with no assumed place.
+- The demo plot outline, its area label and the placeholder slope / "flattest area" geometry are
+  gone from the map.
+- Demo fixtures re-exported: the Vallvidrera plot runs fully offline with `DEMO_MODE=1`.
+- A self-crossing outline gets a plain message. README added.
+
+## Open issues
+
+1. **Share** copies a link that only reopens the project in the same browser. Fine for the demo
    if nobody opens it elsewhere; say so if asked.
-4. **Demo fixtures:** `backend/fixtures/locatan_cache.json` has points near Lleida and near
-   41.507, 2.005, not the Vallvidrera plot the app opens on. Analyse the demo plot once with live
-   Locatan, export the fixtures, and check it with `DEMO_MODE=1` and the wifi off.
+2. **Water & sewer and Land cover are always "No data"** (no screen for team values yet, and land
+   cover is never judged). With both ticked, the best verdict is "Meets criteria with points to
+   look at". Explain it in the pitch ("the open items are the team's to close"), or untick them
+   for the demo.
+3. **An uncached plot takes about 30 s** (the UI says about 20). Run the demo plot once on the
+   deployed app before presenting, or use `DEMO_MODE=1`.
 
 ## Before the freeze (in this order)
 
-1. Fix open issues 1, 2 and 4.
-2. Run the demo path from DESIGN.md twice: live, and with `DEMO_MODE=1`.
-3. Commit, push, build the Docker image, deploy (see Hosting), run the demo path on the public URL.
-4. README: what it is, the link, how to run, a screenshot, how Locatan is used, what is not covered.
+1. Run the demo path from DESIGN.md twice: live, and with `DEMO_MODE=1`.
+2. Build the Docker image, deploy (see Hosting), run the demo path on the public URL, and add the
+   URL and a screenshot to the README.
 
 ## Pitch (08:00 to 11:00)
 

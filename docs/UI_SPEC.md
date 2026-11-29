@@ -34,8 +34,9 @@ points to look at" to "Points to look at"). Never "buildable".
   the Dashboard); Ctrl+Tab cycles. Projects, tabs and reports are saved in the browser.
 - **Dashboard** (`#/dashboard`): "Analyses", one card per project (plot outline, verdict chip),
   and "New analysis".
-- **Project card** (top left, while the left column is closed): project name (rename inline),
-  location line with the project's plots, search, and the left-column toggle (Ctrl+\\).
+- **Project card** (top left, while the left column is closed): project name (rename inline,
+  "Untitled analysis" at first), location line (the searched place, else the plot's coordinates)
+  with the project's plots, search, and the left-column toggle (Ctrl+\\).
 - **Top right:** avatar, zoom menu (zoom in / out, zoom to plot, zoom to Catalonia), Share (copies
   the page URL, "Copied"). Projects live in one browser today, so the link only reopens the
   project there (PLAN.md, Next).
@@ -60,9 +61,8 @@ Project header, then two collapsible sections:
 
 ## Bottom toolbar
 
-Select / Hand (V, H), Draw plot (P), Measure (distance, area, elevation profile), Comment (C),
-Note (N). Draw plot runs the analysis flow. Measure, Comment, Note and Hand are not wired yet:
-per rule 7 they must be built or hidden (PLAN.md).
+Select (V) and Draw plot (P). Draw plot runs the analysis flow. Measure, Comment and Note come
+back once they do something (rule 7; PLAN.md, Next).
 
 ## Analysis flow
 
@@ -95,8 +95,7 @@ per rule 7 they must be built or hidden (PLAN.md).
 
 Title, star, close. The metric in large type with its caption and status badge; "What this means
 for building a house"; the rows; "Team criteria · not a planning or legal rule" with the card's
-criteria line; the source line; "Comment on this" and Show / Hide layer (only when the card has a
-layer).
+criteria line; the source line; "Show / Hide layer on the map" (only when the card has a layer).
 
 ## Report viewer (over the map)
 
