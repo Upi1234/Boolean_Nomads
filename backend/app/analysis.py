@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 import httpx
 
-from . import characteristics, locatan, rules
+from . import characteristics, criteria, locatan, rules
 from .fields import CENTROID_KEYS, SAMPLE_KEYS, SLOW_KEYS, chunks
 from .measure import aggregate, area_summary, from_raw, with_team_values
 from .models import CharacteristicResult, Measurement, Project, ResultsResponse, Sample
@@ -119,16 +119,25 @@ def effective(p: Project) -> dict[str, Measurement]:
     return with_team_values(p.measurements, p.team_values)
 
 
-def _build(p: Project, cid: str, intent: str) -> CharacteristicResult:
+def judged_by(p: Project, intent: str) -> criteria.Resolved:
+    """The project's criteria for `intent`; also keeps Project.dealbreakers (the list in use) in step.
+    Raises criteria.CriteriaError when the team's values contradict this building type's defaults."""
+    used = criteria.resolve(p.criteria, intent)
+    p.dealbreakers = list(used.dealbreakers)  # type: ignore[assignment]
+    return used
+
+
+def _build(p: Project, cid: str, used: criteria.Resolved) -> CharacteristicResult:
     return characteristics.build(
         cid, polygon=p.polygon, centroid=p.centroid, samples=p.samples, spacing_m=p.sample_spacing_m or 0,
-        measurements=effective(p), intent=intent,
+        measurements=effective(p), intent=used.intent, criteria=used,
     )
 
 
 def build_one(p: Project, cid: str, intent: str) -> CharacteristicResult:
+    used = judged_by(p, intent)
     p.intent = intent  # type: ignore[assignment]
-    result = _build(p, cid, intent)
+    result = _build(p, cid, used)
     p.results[cid] = result
     p.results_verdict = characteristics.verdict(list(p.results.values()), p.dealbreakers)
     p.analysis_error = fetch_error(p, [cid])
@@ -140,10 +149,11 @@ def build_selection(p: Project, cids: list[str], intent: str, dealbreakers: list
     """Results and verdict cover exactly `cids`: a card left out this time is dropped, so the
     verdict never counts stale cards."""
     cids = list(dict.fromkeys(cids))
-    if dealbreakers is not None:
-        p.dealbreakers = list(dict.fromkeys(dealbreakers))  # type: ignore[assignment]
+    if dealbreakers is not None:  # the request's list becomes the team's deal-breakers
+        p.criteria = criteria.merge(p.criteria, {}, dealbreakers, set_dealbreakers=True)
+    used = judged_by(p, intent)
     p.intent = intent  # type: ignore[assignment]
-    p.results = {cid: _build(p, cid, intent) for cid in cids}
+    p.results = {cid: _build(p, cid, used) for cid in cids}
     p.results_verdict = characteristics.verdict(list(p.results.values()), p.dealbreakers)
     p.charts = characteristics.build_charts(cids, p.samples, effective(p))
     p.analysis_error = fetch_error(p, cids)
@@ -198,7 +208,8 @@ def recheck(p: Project) -> Project:
     p.checks = rules.evaluate(p.rules, ms) if p.rules and (p.measurements or p.team_values) else []
     p.verdict = rules.verdict(p.checks) if p.checks else None
     if p.results:  # cards already shown: rebuild them with the same intent, so a team value shows at once
-        p.results = {cid: _build(p, cid, p.intent) for cid in p.results}
+        used = judged_by(p, p.intent)
+        p.results = {cid: _build(p, cid, used) for cid in p.results}
         p.results_verdict = characteristics.verdict(list(p.results.values()), p.dealbreakers)
         p.charts = characteristics.build_charts(list(p.results), p.samples, ms)
     return refresh_area(p)

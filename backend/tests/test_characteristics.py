@@ -19,7 +19,7 @@ def ok(v, unit=None):
 
 
 def make(sample_values: list[dict], centroid: dict | None = None, intent="house", cid="terrain",
-         team: dict | None = None):
+         team: dict | None = None, criteria=None):
     poly = square()
     lng0, lat0 = poly["coordinates"][0][0]
     samples = [Sample(lng=lng0 + 0.0001 * (i + 1), lat=lat0 + 0.0001 * (i + 1), values=v) for i, v in enumerate(sample_values)]
@@ -31,7 +31,7 @@ def make(sample_values: list[dict], centroid: dict | None = None, intent="house"
     ms = with_team_values(ms, {k: TeamValue(key=k, value=v, author="Marta", entered_at="2026-11-28T10:00:00+00:00")
                                for k, v in (team or {}).items()})
     return build(cid, polygon=poly, centroid=(lng0 + 0.0002, lat0 + 0.0002), samples=samples, spacing_m=15,
-                 measurements=ms, intent=intent)
+                 measurements=ms, intent=intent, criteria=criteria)
 
 
 def deg(pct):

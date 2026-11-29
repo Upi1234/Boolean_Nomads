@@ -1,4 +1,4 @@
-import type { ApiVerdict, CharacteristicId, IntentId, LngLat, Measurement, Results } from '../data/analysis'
+import type { ApiVerdict, CharacteristicId, CriteriaDefaults, IntentId, LngLat, Measurement, Results, TeamCriteria } from '../data/analysis'
 
 /* Typed client for the backend (/api, proxied to :8000 by Vite in dev). The browser never calls
    Locatan itself: the backend holds the key, caches every answer and cites every figure. */
@@ -59,13 +59,40 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 /** Backend intent for the house type (the backend falls back to "house" without one). */
 const intentFor = (intent: IntentId | null) => intent ?? 'single-family'
 
+const defaultsCache = new Map<IntentId, Promise<CriteriaDefaults>>()
+
+/** Every threshold with its default for this house type (cached; a failure is asked again). */
+export function fetchCriteriaDefaults(intent: IntentId): Promise<CriteriaDefaults> {
+  let p = defaultsCache.get(intent)
+  if (!p) {
+    p = call<CriteriaDefaults>(`/criteria/defaults?intent=${encodeURIComponent(intent)}`)
+    p.catch(() => defaultsCache.delete(intent))
+    defaultsCache.set(intent, p)
+  }
+  return p
+}
+
 /**
- * One full run: a backend project for the drawn outline, then every selected card in one call.
- * About 2 Locatan calls for a new plot, none for one already analysed (the backend caches).
+ * One full run: a backend project for the drawn outline, the team's criteria, then every
+ * selected card in one call. About 2 Locatan calls for a new plot, none for one already
+ * analysed (the backend caches).
  */
-export async function analysePlot(name: string, vertices: LngLat[], ids: CharacteristicId[], intent: IntentId | null): Promise<AnalysisResult> {
+export async function analysePlot(
+  name: string,
+  vertices: LngLat[],
+  ids: CharacteristicId[],
+  intent: IntentId | null,
+  criteria: TeamCriteria | null,
+): Promise<AnalysisResult> {
   const project = await call<{ id: string }>('/projects', { method: 'POST', body: JSON.stringify({ name, vertices }) })
-  const out = await call<Omit<AnalysisResult, 'projectId'>>(`/projects/${encodeURIComponent(project.id)}/results`, {
+  const pid = encodeURIComponent(project.id)
+  if (criteria) {
+    await call(`/projects/${pid}/criteria`, {
+      method: 'PUT',
+      body: JSON.stringify({ intent: intentFor(intent), thresholds: criteria.thresholds, dealbreakers: criteria.dealbreakers }),
+    })
+  }
+  const out = await call<Omit<AnalysisResult, 'projectId'>>(`/projects/${pid}/results`, {
     method: 'POST',
     body: JSON.stringify({ ids, intent: intentFor(intent) }),
   })

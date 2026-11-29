@@ -1,7 +1,12 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { CONFIG_STEPS, useApp, type ConfigStep } from '../../store'
+import { fetchCriteriaDefaults } from '../../lib/api'
 import {
   CHARACTERISTICS,
+  criterionValue,
+  criteriaErrors,
+  dealbreakersOf,
+  fmtCriterion as fmtValue,
   FLOORS,
   FOOTPRINT_MAX,
   FOOTPRINT_MIN,
@@ -13,6 +18,10 @@ import {
   formatLength,
   plotStats,
   type Characteristic,
+  type CharacteristicId,
+  type CriteriaDefaults,
+  type CriterionDef,
+  type IntentId,
 } from '../../data/analysis'
 import { ACTIVE_TILE, FLOAT, Tooltip } from '../ui'
 import { CharIcon, CloseIcon, HelpCircleIcon, RefreshIcon, TickIcon } from './icons'
@@ -28,15 +37,26 @@ export function ConfigurePanel() {
   const selected = useApp((s) => s.analysis.selected)
   const intent = useApp((s) => s.analysis.intent)
   const floors = useApp((s) => s.analysis.floors)
+  const team = useApp((s) => s.analysis.criteria)
   const { setConfigStep, exitAnalysis, resetCharacteristics, generateReport } = useApp.getState()
   const index = CONFIG_STEPS.findIndex((s) => s.id === step)
   const isReview = step === 'review'
+  const defaults = useCriteriaDefaults(intent)
 
-  // Footprint is optional. Review completes itself once the steps before it are done.
+  // Footprint is optional, and the criteria start at the house type's defaults. Review completes
+  // itself once the steps before it are done.
   const what = selected.length > 0
   const intentDone = !!intent && !!floors
-  const done: Record<ConfigStep, boolean> = { plot: true, what, intent: intentDone, review: what && intentDone }
-  const ready = what && intentDone
+  const criteriaOk = !defaults.data || Object.keys(criteriaErrors(defaults.data, team, selected)).length === 0
+  const done: Record<ConfigStep, boolean> = {
+    plot: true,
+    what,
+    intent: intentDone,
+    criteria: !!intent && criteriaOk,
+    review: what && intentDone && criteriaOk,
+  }
+  const ready = what && intentDone && criteriaOk
+  const hint = !what || !intentDone ? 'Choose what to analyse and the building intent' : 'Fix the criteria marked in red'
 
   const back = () => {
     if (index === 0) useApp.setState((s) => ({ tool: 'draw', analysis: { ...s.analysis, stage: 'drawing' } }))
@@ -107,7 +127,8 @@ export function ConfigurePanel() {
           {step === 'what' && <WhatStep />}
           {step === 'plot' && <PlotStep />}
           {step === 'intent' && <IntentStep />}
-          {step === 'review' && <ReviewStep />}
+          {step === 'criteria' && <CriteriaStep defaults={defaults} />}
+          {step === 'review' && <ReviewStep defaults={defaults.data} />}
         </div>
       </div>
 
@@ -140,9 +161,9 @@ export function ConfigurePanel() {
               {!ready && (
                 <>
                   <span id="sv-generate-hint" className="sr-only">
-                    Choose what to analyse and the building intent
+                    {hint}
                   </span>
-                  <Tooltip label="Choose what to analyse and the building intent" align="end" />
+                  <Tooltip label={hint} align="end" />
                 </>
               )}
             </div>
@@ -262,14 +283,265 @@ function Field({
   )
 }
 
-function ReviewStep() {
+/* ---------- Criteria (the team's own thresholds and deal-breakers) ---------- */
+
+type DefaultsState = { data: CriteriaDefaults | null; error: string | null; retry: () => void }
+
+/** The house type's default criteria from the backend (cached per house type). */
+function useCriteriaDefaults(intent: IntentId | null): DefaultsState {
+  const [state, setState] = useState<{ intent: IntentId; data: CriteriaDefaults | null; error: string | null } | null>(null)
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    if (!intent) return
+    let live = true
+    fetchCriteriaDefaults(intent)
+      .then((data) => live && setState({ intent, data, error: null }))
+      .catch((e: unknown) => live && setState({ intent, data: null, error: e instanceof Error ? e.message : 'Could not load the criteria' }))
+    return () => {
+      live = false
+    }
+  }, [intent, tick])
+  const mine = state && state.intent === intent ? state : null
+  return { data: mine?.data ?? null, error: mine?.error ?? null, retry: () => setTick((t) => t + 1) }
+}
+
+const CRITERIA_SUBTITLE =
+  "Your team's own thresholds for good, look at and red flag, and which results are deal-breakers. They are not planning or legal rules."
+
+function CriteriaStep({ defaults }: { defaults: DefaultsState }) {
+  const intent = useApp((s) => s.analysis.intent)
+  const selected = useApp((s) => s.analysis.selected)
+  const team = useApp((s) => s.analysis.criteria)
+  const { setConfigStep, resetCriteria } = useApp.getState()
+  const intentTitle = INTENTS.find((i) => i.id === intent)?.title
+  const d = defaults.data
+  const changed = Object.keys(team.thresholds).length > 0 || team.dealbreakers !== null
+
+  if (!intent) {
+    return (
+      <>
+        <StepTitle title="Criteria" subtitle={CRITERIA_SUBTITLE} />
+        <p className="text-ui-fg-secondary text-xs/4">The criteria start from defaults for the house type. Choose one first.</p>
+        <div>
+          <button type="button" onClick={() => setConfigStep('intent')} className={BUTTON_WHITE}>
+            Choose the house type
+          </button>
+        </div>
+      </>
+    )
+  }
+  if (!d) {
+    return (
+      <>
+        <StepTitle title="Criteria" subtitle={CRITERIA_SUBTITLE} />
+        {defaults.error ? (
+          <>
+            <p role="alert" className="py-1.5 px-2 rounded-md bg-[#FDF1CF] text-[#7A5600] text-[11px]/3.5">
+              {defaults.error}
+            </p>
+            <div>
+              <button type="button" onClick={defaults.retry} className={BUTTON_WHITE}>
+                Try again
+              </button>
+            </div>
+          </>
+        ) : (
+          <p className="text-ui-fg-muted text-xs/4">Loading the default criteria…</p>
+        )}
+      </>
+    )
+  }
+
+  const errors = criteriaErrors(d, team, selected)
+  const breakers = dealbreakersOf(team, d)
+  const ids = CHARACTERISTICS.map((c) => c.id).filter((id) => selected.includes(id))
+  return (
+    <>
+      <StepTitle
+        title="Criteria"
+        subtitle={`${CRITERIA_SUBTITLE} Prefilled for ${intentTitle?.toLowerCase() ?? 'this house type'}.`}
+        action={
+          changed ? (
+            <button type="button" onClick={resetCriteria} className="shrink-0 font-medium text-ui-fg-secondary text-xs/4 cursor-pointer hover:text-black">
+              Reset to defaults
+            </button>
+          ) : undefined
+        }
+      />
+      {ids.length === 0 ? (
+        <p className="text-ui-fg-muted text-xs/4">Pick what to analyse first: the criteria are shown for each ticked characteristic.</p>
+      ) : (
+        ids.map((id) => (
+          <CriteriaCard key={id} id={id} defs={d.thresholds.filter((t) => t.characteristic === id)} errors={errors} defaults={d} breakers={breakers} />
+        ))
+      )}
+    </>
+  )
+}
+
+/** Shown in place of thresholds for the characteristics judged without numbers. */
+const NO_THRESHOLDS: Partial<Record<CharacteristicId, string>> = {
+  water: 'Judged on the water and sewer answers the team enters: no open data.',
+  land: 'Not judged: land cover is shown for information and never gives a pass or a red flag.',
+}
+
+function CriteriaCard({
+  id,
+  defs,
+  errors,
+  defaults,
+  breakers,
+}: {
+  id: CharacteristicId
+  defs: CriterionDef[]
+  errors: Record<string, string>
+  defaults: CriteriaDefaults
+  breakers: CharacteristicId[]
+}) {
+  const team = useApp((s) => s.analysis.criteria)
+  const { setThreshold, setDealbreakers } = useApp.getState()
+  const c = charById(id)
+  const canBreak = !defaults.notDealbreakers.includes(id)
+  const on = breakers.includes(id)
+  const toggle = () => {
+    const next = on ? breakers.filter((x) => x !== id) : [...breakers, id]
+    // Back at the default list: stored as "no change".
+    const same = next.length === defaults.dealbreakers.length && next.every((x) => defaults.dealbreakers.includes(x))
+    setDealbreakers(same ? null : next)
+  }
+  return (
+    <div className="flex flex-col rounded-[10px] shrink-0 bg-white">
+      <div className="flex items-center justify-between gap-3 pt-2.5 pb-2 px-3">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <CharIcon id={id} size={14} />
+          <span className="truncate font-semibold text-black text-xs/4">{c.title}</span>
+        </div>
+        {canBreak && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={on}
+            aria-label={`${c.title} is a deal-breaker`}
+            onClick={toggle}
+            className="flex items-center gap-1.5 shrink-0 cursor-pointer text-[11px]/3.5"
+          >
+            <span className={on ? 'font-medium text-black' : 'text-ui-fg-muted'}>Deal-breaker</span>
+            <span className={`relative flex items-center w-6.5 h-4 rounded-full transition-colors ${on ? 'bg-[#1A1A1A]' : 'bg-[#D4D4D4]'}`}>
+              <span className={`absolute size-3 rounded-full bg-white transition-[left] ${on ? 'left-3' : 'left-0.5'}`} />
+            </span>
+          </button>
+        )}
+      </div>
+      {defs.length === 0 ? (
+        <p className="pb-2.5 px-3 text-ui-fg-muted text-[11px]/3.5">{NO_THRESHOLDS[id]}</p>
+      ) : (
+        defs.map((def, i) => (
+          <ThresholdRow
+            key={def.key}
+            def={def}
+            value={criterionValue(def, team)}
+            changed={def.key in team.thresholds && team.thresholds[def.key] !== def.default}
+            error={errors[def.key]}
+            last={i === defs.length - 1}
+            onCommit={(v) => setThreshold(def.key, v === def.default ? null : v)}
+          />
+        ))
+      )}
+    </div>
+  )
+}
+
+function ThresholdRow({
+  def,
+  value,
+  changed,
+  error,
+  last,
+  onCommit,
+}: {
+  def: CriterionDef
+  value: number
+  changed: boolean
+  error: string | undefined
+  last: boolean
+  onCommit: (v: number) => void
+}) {
+  // What is typed; committed to the store only when it is a number in range.
+  const [draft, setDraft] = useState(String(value))
+  const [typingError, setTypingError] = useState<string | null>(null)
+  useEffect(() => {
+    setDraft(String(value))
+    setTypingError(null)
+  }, [value])
+  const shown = typingError ?? error
+  const inputId = `sv-crit-${def.key}`
+  return (
+    <div className={`flex flex-col gap-1 py-2 px-3 ${last ? 'pb-2.5' : 'border-b border-b-[#F0F0F0]'}`}>
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor={inputId} className="flex flex-col min-w-0">
+          <span className="text-ui-fg-secondary text-xs/4">{def.label}</span>
+          {changed && <span className="text-ui-fg-muted text-[11px]/3.5">Changed by the team · default {fmtValue(def.default, def.unit)}</span>}
+        </label>
+        <span className="flex items-center gap-1.5 shrink-0">
+          <input
+            id={inputId}
+            type="number"
+            inputMode="decimal"
+            min={def.min}
+            max={def.max}
+            step={def.step}
+            value={draft}
+            aria-invalid={!!shown}
+            aria-describedby={shown ? `${inputId}-err` : undefined}
+            onChange={(e) => {
+              const text = e.currentTarget.value
+              setDraft(text)
+              const v = Number(text)
+              if (text.trim() === '' || !Number.isFinite(v)) return setTypingError('Enter a number')
+              if (v < def.min || v > def.max) return setTypingError(`Between ${fmtValue(def.min, def.unit)} and ${fmtValue(def.max, def.unit)}`)
+              setTypingError(null)
+              onCommit(v)
+            }}
+            onBlur={() => {
+              // A half-typed value goes back to the one in use.
+              setDraft(String(value))
+              setTypingError(null)
+            }}
+            className={`w-20 h-7 px-2 rounded-md bg-white text-right font-medium text-black text-xs/4 outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+              shown
+                ? '[box-shadow:#D64545_0px_0px_0px_1.5px]'
+                : changed
+                  ? '[box-shadow:#1A1A1A_0px_0px_0px_1.5px]'
+                  : '[box-shadow:#E2E2E2_0px_0px_0px_1px] focus:[box-shadow:#1A1A1A_0px_0px_0px_1.5px]'
+            }`}
+          />
+          <span className="w-3 text-ui-fg-muted text-xs/4">{def.unit}</span>
+        </span>
+      </div>
+      {shown && (
+        <span id={`${inputId}-err`} className="text-[#9B1C1C] text-[11px]/3.5">
+          {shown}
+        </span>
+      )}
+      {!shown && def.help && <span className="text-ui-fg-muted text-[11px]/3.5">{def.help}</span>}
+    </div>
+  )
+}
+
+function ReviewStep({ defaults }: { defaults: CriteriaDefaults | null }) {
   const vertices = useApp((s) => s.analysis.vertices)
   const selected = useApp((s) => s.analysis.selected)
   const intent = useApp((s) => s.analysis.intent)
   const floors = useApp((s) => s.analysis.floors)
   const footprint = useApp((s) => s.analysis.footprint)
+  const team = useApp((s) => s.analysis.criteria)
   const stats = plotStats(vertices)
   const intentTitle = INTENTS.find((i) => i.id === intent)?.title
+  const nChanged = defaults
+    ? defaults.thresholds.filter((d) => selected.includes(d.characteristic) && d.key in team.thresholds && team.thresholds[d.key] !== d.default).length
+    : 0
+  const nErrors = defaults ? Object.keys(criteriaErrors(defaults, team, selected)).length : 0
+  const breakers = defaults ? dealbreakersOf(team, defaults).filter((id) => selected.includes(id)) : []
   return (
     <>
       <StepTitle title="Review" subtitle="Check your choices, then finish and generate the report." />
@@ -299,6 +571,17 @@ function ReviewStep() {
         <Row label="Floors" value={floors ? String(floors) : 'Not chosen'} muted={!floors} />
         <Row label="Approximate footprint" value={footprint ? `${footprint} m²` : 'Not set'} muted={!footprint} last />
       </Summary>
+
+      {defaults && (
+        <Summary title="Criteria (the team's own, not legal rules)" step="criteria">
+          <Row
+            label="Thresholds"
+            value={nErrors ? `${nErrors} to fix` : nChanged ? `${nChanged} changed by the team` : `Defaults for ${intentTitle?.toLowerCase() ?? 'this house type'}`}
+            muted={!nChanged && !nErrors}
+          />
+          <Row label="Deal-breakers" value={breakers.length ? breakers.map((id) => charById(id).title).join(', ') : 'None'} muted={!breakers.length} last />
+        </Summary>
+      )}
     </>
   )
 }
@@ -439,9 +722,9 @@ function StepTitle({ title, subtitle, action }: { title: string; subtitle: strin
 
 function Row({ label, value, last = false, muted = false }: { label: string; value: string; last?: boolean; muted?: boolean }) {
   return (
-    <div className={`flex justify-between py-2.5 px-3 ${last ? '' : 'border-b border-b-[#F0F0F0]'}`}>
-      <div className="text-ui-fg-secondary text-xs/4">{label}</div>
-      <div className={`text-xs/4 ${muted ? 'text-ui-fg-muted' : 'font-medium text-black'}`}>{value}</div>
+    <div className={`flex justify-between gap-3 py-2.5 px-3 ${last ? '' : 'border-b border-b-[#F0F0F0]'}`}>
+      <div className="shrink-0 text-ui-fg-secondary text-xs/4">{label}</div>
+      <div className={`text-right text-xs/4 ${muted ? 'text-ui-fg-muted' : 'font-medium text-black'}`}>{value}</div>
     </div>
   )
 }

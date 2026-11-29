@@ -10,18 +10,20 @@ import secrets
 from pathlib import Path
 from typing import Callable, TypeVar
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import analysis, characteristics, config, locatan, rules, store
+from . import analysis, characteristics, config, criteria, locatan, rules, store
 from .fields import BY_KEY, TEAM_FIELDS
 from .measure import check_team_unit, check_team_value
 from .models import (
     DEFAULT_DEALBREAKERS,
     CharacteristicRequest,
     CharacteristicResult,
+    CriteriaUpdate,
+    Intent,
     Project,
     ProjectCreate,
     ProjectUpdate,
@@ -42,6 +44,12 @@ app.add_middleware(
 )
 
 T = TypeVar("T")
+
+
+@app.exception_handler(criteria.CriteriaError)
+def _criteria_error(_: Request, e: criteria.CriteriaError) -> JSONResponse:
+    """The team's criteria cannot be used as given: a 422 that says why. Nothing was saved."""
+    return JSONResponse(status_code=422, content={"detail": str(e)})
 
 
 def _get(pid: str) -> Project:
@@ -174,9 +182,32 @@ def list_characteristics() -> list[dict]:
     return [
         {"id": c.id, "title": c.title, "description": c.description, "source": c.source,
          "defaultSelected": c.default_selected, "analysingHint": c.analysing_hint, "needs": list(c.needs),
-         "defaultDealbreaker": c.id in DEFAULT_DEALBREAKERS}
+         "defaultDealbreaker": c.id in DEFAULT_DEALBREAKERS, "canBeDealbreaker": c.id not in criteria.NOT_DEALBREAKERS}
         for c in characteristics.CHARACTERISTICS
     ]
+
+
+@app.get("/api/criteria/defaults")
+def criteria_defaults(intent: Intent = "house") -> dict:
+    """Every threshold with its default for this building type, and the default deal-breakers.
+    The team's own starting point, not planning or legal rules."""
+    return criteria.defaults(intent)
+
+
+@app.put("/api/projects/{pid}/criteria")
+def put_criteria(pid: str, body: CriteriaUpdate) -> Project:
+    """The team changes its criteria (partial; null = back to the default). Re-runs the cards, the
+    verdict and the charts on the stored data: no Locatan call."""
+    set_db = "dealbreakers" in body.model_fields_set
+
+    def change(p: Project) -> None:
+        p.criteria = criteria.merge(p.criteria, body.thresholds, body.dealbreakers, set_db)
+        if body.intent is not None:
+            p.intent = body.intent
+        analysis.judged_by(p, p.intent)  # raises (nothing saved) when the values contradict each other
+        analysis.recheck(p)
+
+    return _update(pid, change)[0]
 
 
 @app.post("/api/projects/{pid}/results")
@@ -184,6 +215,9 @@ async def analyse_results(pid: str, body: ResultsRequest) -> ResultsResponse:
     """All selected result cards and their verdict in one call (Generate report)."""
     ids = list(dict.fromkeys(body.ids))
     snap = _get(pid)
+    # Check the team's criteria for this building type before any Locatan call.
+    criteria.check_dealbreakers(body.dealbreakers)
+    criteria.resolve(snap.criteria, body.intent)
     try:
         await analysis.fetch_needs(snap, ids)
     except locatan.LocatanError as e:

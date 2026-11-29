@@ -26,7 +26,7 @@ export function DetailPanel() {
   const r: Result = result ?? {
     id, status: 'unknown', summary: 'No data', metric: 'No data', metricCaption: 'not analysed',
     meaning: 'There is no result for this characteristic. Run the analysis again.', rows: [], sourceLine: '',
-    measurements: [], layer: null,
+    measurements: [], layer: null, criteria: '',
   }
 
   return (
@@ -71,6 +71,14 @@ export function DetailPanel() {
             </div>
           ))}
         </div>
+
+        {r.criteria && (
+          // How the status above was decided: the team's own thresholds, never a legal rule.
+          <div className="flex flex-col p-3 rounded-[10px] gap-1 bg-white">
+            <div className="font-semibold text-black text-[11px]/3.5">Team criteria · not a planning or legal rule</div>
+            <p className="text-ui-fg-secondary text-[11px]/4">{r.criteria}</p>
+          </div>
+        )}
 
         <div className="flex items-center gap-1.5">
           <InfoIcon />

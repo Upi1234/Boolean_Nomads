@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, model_validator
 from pydantic.alias_generators import to_camel
 
 Status = Literal["ok", "absent", "out_of_coverage", "failed", "licence_restricted"]
@@ -138,6 +138,9 @@ class CharacteristicResult(_Camel):
     # The measurements behind the numbers above, for the sources table and the "click a number" popover.
     measurements: list[Measurement] = Field(default_factory=list)
     layer: ResultLayer | None = None
+    # The team's criteria this card was judged by, in words, from the values actually used
+    # (criteria.text). Never a planning or legal rule.
+    criteria: str = ""
 
 
 class CharacteristicRequest(BaseModel):
@@ -189,6 +192,25 @@ class Charts(_Camel):
 DEFAULT_DEALBREAKERS: list[CharacteristicId] = ["terrain", "flood", "protected"]
 
 
+class Criteria(BaseModel):
+    """The team's own criteria for a project: only what differs from the defaults (criteria.py).
+    Thresholds are by criteria.THRESHOLDS key; dealbreakers None = the default list."""
+
+    thresholds: dict[str, float] = Field(default_factory=dict)
+    dealbreakers: list[CharacteristicId] | None = None
+
+
+class CriteriaUpdate(BaseModel):
+    """PUT /api/projects/{id}/criteria, a partial update. A threshold set to null goes back to its
+    default; `dealbreakers: null` goes back to the default list; a field left out is kept.
+    `intent`, when given, is the building type the cards are judged for from now on."""
+
+    # Strict: true or "12" is refused, not read as a number.
+    thresholds: dict[str, StrictInt | StrictFloat | None] = Field(default_factory=dict)
+    dealbreakers: list[CharacteristicId] | None = None
+    intent: Intent | None = None
+
+
 class ResultsRequest(BaseModel):
     """The configure step's choice: `analysis.queue` and `analysis.intent` of frontend/src/store.ts."""
 
@@ -236,13 +258,22 @@ class Project(BaseModel):
     results: dict[str, CharacteristicResult] = Field(default_factory=dict)  # by characteristic id
     results_verdict: Verdict | None = None
     charts: Charts | None = None
+    # The deal-breakers in use (criteria.dealbreakers, or the defaults). Kept for saved projects.
     dealbreakers: list[CharacteristicId] = Field(default_factory=lambda: list(DEFAULT_DEALBREAKERS))
+    criteria: Criteria = Field(default_factory=Criteria)  # the team's overrides of the thresholds and deal-breakers
     report: dict[str, Any] | None = None
     team_sections: TeamSections = Field(default_factory=TeamSections)
     annotations: list[dict[str, Any]] = Field(default_factory=list)
     analysis_error: str | None = None
     created_at: str
     analysed_at: str | None = None
+
+    @model_validator(mode="after")
+    def _keep_old_dealbreakers(self) -> "Project":
+        # Saved before Project.criteria: a custom deal-breaker list becomes the team's criteria.
+        if self.criteria.dealbreakers is None and list(self.dealbreakers) != list(DEFAULT_DEALBREAKERS):
+            self.criteria.dealbreakers = list(self.dealbreakers)
+        return self
 
 
 class ProjectCreate(BaseModel):

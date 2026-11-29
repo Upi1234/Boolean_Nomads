@@ -10,6 +10,8 @@ import { area as turfArea, bbox } from '@turf/turf'
 import {
   ANALYSIS_ORDER,
   DEFAULT_SELECTED,
+  criteriaFor,
+  emptyCriteria,
   plotPolygon,
   verdictLevelOf,
   type ApiVerdict,
@@ -19,6 +21,7 @@ import {
   type IntentId,
   type LngLat,
   type Results,
+  type TeamCriteria,
   type VerdictLevel,
 } from './data/analysis'
 import { analysePlot, type AnalysisResult, type ApiArea, type ApiCharts } from './lib/api'
@@ -64,11 +67,12 @@ export interface SignOff {
 
 /** null = flow not running (the regular map UI). 'start' = the "Analyse a plot" intro card. */
 export type AnalysisStage = 'start' | 'drawing' | 'configure' | 'generating' | 'results'
-export type ConfigStep = 'plot' | 'what' | 'intent' | 'review'
+export type ConfigStep = 'plot' | 'what' | 'intent' | 'criteria' | 'review'
 export const CONFIG_STEPS: { id: ConfigStep; label: string }[] = [
   { id: 'plot', label: 'Plot' },
   { id: 'what', label: 'What to analyse' },
   { id: 'intent', label: 'Building intent' },
+  { id: 'criteria', label: 'Criteria' },
   { id: 'review', label: 'Review' },
 ]
 
@@ -84,6 +88,8 @@ export interface Analysis {
   intent: IntentId | null
   floors: Floors | null
   footprint: number | null
+  /** The team's own thresholds and deal-breakers (only what differs from the defaults). */
+  criteria: TeamCriteria
   /** Generation progress: how many of `queue` have resolved. */
   queue: CharacteristicId[]
   resolved: number
@@ -137,6 +143,8 @@ export interface ReportIntent {
   intent: IntentId | null
   floors: Floors | null
   footprint: number | null
+  /** The team's criteria for this run (absent on reports made before criteria existed). */
+  criteria?: TeamCriteria
 }
 
 /** The analysis of a plot. One report per plot: re-running replaces it. */
@@ -161,6 +169,8 @@ export interface Report {
   verdict?: ApiVerdict
   area?: ApiArea | null
   charts?: ApiCharts | null
+  /** What the verdict treated as deal-breakers (the team's list, or the defaults). */
+  dealbreakers?: CharacteristicId[]
   /** The run failed, or Locatan did not answer: shown in place of the verdict. */
   error?: string | null
 }
@@ -201,6 +211,7 @@ const freshAnalysis = (): Analysis => ({
   intent: null,
   floors: null,
   footprint: null,
+  criteria: emptyCriteria(),
   queue: [],
   resolved: 0,
   startedAt: null,
@@ -530,6 +541,11 @@ interface AppState {
   setIntent: (id: IntentId) => void
   setFloors: (floors: Floors) => void
   setFootprint: (m2: number) => void
+  /** null: back to the default for the house type. */
+  setThreshold: (key: string, value: number | null) => void
+  /** null: back to the default list. */
+  setDealbreakers: (ids: CharacteristicId[] | null) => void
+  resetCriteria: () => void
   generateReport: () => void
   resolveNext: () => void
   /** Last characteristic resolved: report done, plot saved to the list. */
@@ -904,12 +920,24 @@ export const useApp = create<AppState>()(
             return { analysis: { ...s.analysis, selected: sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id] } }
           }),
 
-        resetCharacteristics: () => set((s) => ({ analysis: { ...s.analysis, selected: [], intent: null, floors: null, footprint: null } })),
+        resetCharacteristics: () =>
+          set((s) => ({ analysis: { ...s.analysis, selected: [], intent: null, floors: null, footprint: null, criteria: emptyCriteria() } })),
         setCharacteristics: (ids) => set((s) => ({ analysis: { ...s.analysis, selected: [...ids] } })),
 
         setIntent: (intent) => set((s) => ({ analysis: { ...s.analysis, intent } })),
         setFloors: (floors) => set((s) => ({ analysis: { ...s.analysis, floors } })),
         setFootprint: (footprint) => set((s) => ({ analysis: { ...s.analysis, footprint } })),
+
+        setThreshold: (key, value) =>
+          set((s) => {
+            const thresholds = { ...s.analysis.criteria.thresholds }
+            if (value === null) delete thresholds[key]
+            else thresholds[key] = value
+            return { analysis: { ...s.analysis, criteria: { ...s.analysis.criteria, thresholds } } }
+          }),
+        setDealbreakers: (dealbreakers) =>
+          set((s) => ({ analysis: { ...s.analysis, criteria: { ...s.analysis.criteria, dealbreakers: dealbreakers && [...dealbreakers] } } })),
+        resetCriteria: () => set((s) => ({ analysis: { ...s.analysis, criteria: emptyCriteria() } })),
 
         // Opens the left column; the plot's report row shows "Generating…". One report per plot:
         // the existing one is replaced when the new run finishes (and kept if it is cancelled).
@@ -933,7 +961,7 @@ export const useApp = create<AppState>()(
               queue,
               startedAt: Date.now(),
               status: 'generating',
-              intent: { intent: a.intent, floors: a.floors, footprint: a.footprint },
+              intent: { intent: a.intent, floors: a.floors, footprint: a.footprint, criteria: a.criteria },
               // The team's notes and choices carry over to the new run.
               edits: previous?.edits,
               editedAt: previous?.editedAt ?? null,
@@ -967,7 +995,9 @@ export const useApp = create<AppState>()(
           const report = get().reports.find((r) => r.id === reportId && r.status === 'generating')
           if (!report || report.results !== undefined || report.error) return
           inFlight.add(reportId)
-          analysePlot(report.plotName, report.vertices, report.queue, report.intent?.intent ?? null)
+          // Only the overrides for the characteristics in this run are sent.
+          const criteria = report.intent?.criteria ? criteriaFor(report.intent.criteria, null, report.queue) : null
+          analysePlot(report.plotName, report.vertices, report.queue, report.intent?.intent ?? null, criteria)
             .then((out) => get().receiveResults(reportId, out))
             .catch((e: unknown) => {
               if (leaving) return // cancelled by a reload, not failed: asked again on the next load
@@ -983,7 +1013,16 @@ export const useApp = create<AppState>()(
               r.id !== reportId
                 ? r
                 : out
-                  ? { ...r, backendId: out.projectId, results: out.results, verdict: out.verdict, area: out.area, charts: out.charts, error: out.error }
+                  ? {
+                      ...r,
+                      backendId: out.projectId,
+                      results: out.results,
+                      verdict: out.verdict,
+                      dealbreakers: out.dealbreakers,
+                      area: out.area,
+                      charts: out.charts,
+                      error: out.error,
+                    }
                   : { ...r, results: {}, error: error ?? 'The analysis failed' }
             const projects = Object.fromEntries(
               Object.entries(s.projects).map(([id, p]) => [id, p.reports?.some((r) => r.id === reportId) ? { ...p, reports: p.reports.map(fill) } : p]),

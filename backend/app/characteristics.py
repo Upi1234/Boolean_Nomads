@@ -18,6 +18,8 @@ from typing import Any, Callable, Literal
 
 from shapely.geometry import Polygon, box, mapping, shape
 
+from . import criteria as crit
+from .criteria import Resolved
 from .measure import fmt_distance
 from .models import (
     DEFAULT_DEALBREAKERS,
@@ -84,23 +86,8 @@ CARD_CENTROID_KEYS: list[str] = [
 
 SLOPE_FILLS = {"flat": "#7CC49A", "gentle": "#E9D27A", "steep": "#EBA55E", "very-steep": "#D96B6B"}
 
-# Thresholds per building intent. Defaults to be tuned by the team; never presented as rules of law.
-# terrain: (median % slope for good, median % slope above which it is a red flag)
-TERRAIN = {"house": (12, 30), "extension": (12, 30), "agricultural": (15, 35), "small-block": (10, 25)}
-# elevation: height difference across the plot in metres (good up to, red flag above)
-ELEVATION = {"house": (10, 30), "extension": (5, 20), "agricultural": (15, 40), "small-block": (8, 25)}
-# electricity: straight-line distance to the nearest substation (good up to, red flag above), metres
-ELECTRICITY = {"house": (2000, 10_000), "extension": (2000, 10_000), "agricultural": (3000, 15_000),
-               "small-block": (1500, 8000)}
-# road: straight-line distance to the nearest motorway, trunk or primary road (good up to, red flag above), metres.
-# A house is reached by local streets, so a main road a few km away is normal; heavy farm traffic needs it closer.
-ROAD = {"house": (5000, 15_000), "extension": (5000, 15_000), "agricultural": (2000, 10_000), "small-block": (3000, 10_000)}
-# The frontend's house types share the thresholds above: one or two homes are judged as a house.
-for _t in (TERRAIN, ELEVATION, ELECTRICITY, ROAD):
-    _t["single-family"] = _t["semi-detached"] = _t["house"]
-FLOOD_NEAR_M = 200  # dry plot, but flooded ground this close: look at
-NATURA_NEAR_M = 500
-STEEP_PCT = 25  # a sample point steeper than this counts as steep
+# Every threshold (and its default per building type) lives in criteria.THRESHOLDS; the team can
+# change them per project. They are the team's criteria, never presented as rules of law.
 
 # Team values (fields.py TEAM_FIELDS) -> card status. Only what the team entered; never a guess.
 CONNECTION_STATUS: dict[str, ResultStatus] = {"at_the_plot": "good", "nearby": "look", "none": "flag"}
@@ -118,8 +105,12 @@ class Ctx:
     samples: list[Sample]
     spacing_m: float
     measurements: dict[str, Measurement]
-    intent: str = "house"
+    crit: Resolved  # the thresholds and deal-breakers this run is judged by
     used: list[Measurement] = field(default_factory=list)
+
+    @property
+    def intent(self) -> str:
+        return self.crit.intent
 
     def m(self, key: str) -> Measurement | None:
         """A measurement, remembered as cited when it holds a value."""
@@ -226,10 +217,10 @@ def _status_from(value: float, good_max: float, flag_above: float) -> ResultStat
 def _terrain_from_team(ctx: Ctx, t: Measurement) -> CharacteristicResult:
     """The team gave one slope (survey, site visit): it decides the card; the model's points are not used."""
     pct = _pct(float(t.value))
-    good_max, flag_above = TERRAIN.get(ctx.intent, TERRAIN["house"])
+    good_max, flag_above = ctx.crit["terrain.good_max_pct"], ctx.crit["terrain.flag_above_pct"]
     status = _status_from(pct, good_max, flag_above)
     meaning = {
-        "good": "The team reports the drawn area as close to flat.",
+        "good": f"The slope the team reports is within the team's good threshold ({crit.fmt(good_max, '%')}).",
         "look": "The team reports a sloped area. Expect some earthworks, a retaining wall or a stepped foundation.",
         "flag": "The team reports a steep area. Building needs major earthworks, retaining walls or terracing.",
     }[status]
@@ -256,8 +247,9 @@ def terrain(ctx: Ctx) -> CharacteristicResult:
     pcts = [_pct(v) for v in vals]
     n = len(pcts)
     median, top = statistics.median(pcts), max(pcts)
-    steep = sum(p > STEEP_PCT for p in pcts)
-    good_max, flag_above = TERRAIN.get(ctx.intent, TERRAIN["house"])
+    steep_pct = ctx.crit["terrain.steep_pct"]
+    steep = sum(p > steep_pct for p in pcts)
+    good_max, flag_above = ctx.crit["terrain.good_max_pct"], ctx.crit["terrain.flag_above_pct"]
     # Most of the area steep is a red flag even when the median sits just under the line.
     if median > flag_above or steep * 2 > n:
         status: ResultStatus = "flag"
@@ -266,18 +258,22 @@ def terrain(ctx: Ctx) -> CharacteristicResult:
     else:
         status = "look"
     meaning = {
-        "good": "The drawn area is close to flat. Foundations and access should need no special earthworks.",
-        "look": (f"{steep} of {n} sample points are steeper than {STEEP_PCT}%. Expect some earthworks, a retaining "
+        "good": (f"The median slope is within the team's good threshold ({crit.fmt(good_max, '%')}) and no sample "
+                 "point is steep. Foundations and access should need no special earthworks."),
+        "look": (f"{steep} of {n} sample points are steeper than {crit.fmt(steep_pct, '%')}. Expect some earthworks, a retaining "
                  "wall or a stepped foundation on the steeper part." if steep else
-                 "The drawn area slopes gently throughout. Expect some earthworks and a stepped foundation."),
-        "flag": (f"Most of the drawn area is steep: {steep} of {n} sample points are steeper than {STEEP_PCT}% "
-                 f"and the median slope is {_num(median)}%. Building needs major earthworks, retaining walls "
-                 "or terracing; check the cost early."),
+                 f"The median slope ({_num(median)}%) is above the team's good threshold "
+                 f"({crit.fmt(good_max, '%')}). Expect some earthworks and a stepped foundation."),
+        "flag": ((f"Most of the drawn area is steep: {steep} of {n} sample points are steeper than {crit.fmt(steep_pct, '%')} "
+                  f"and the median slope is {_num(median)}%." if steep * 2 > n else
+                  f"The median slope ({_num(median)}%) is above the team's red-flag threshold "
+                  f"({crit.fmt(flag_above, '%')}).") +
+                 " Building needs major earthworks, retaining walls or terracing; check the cost early."),
     }[status]
     rows = [
         ("Median slope", f"{_num(median)}%"),
         ("Steepest point", f"{_num(top)}%"),
-        (f"Steeper than {STEEP_PCT}%", f"{steep} of {n} sample points"),
+        (f"Steeper than {crit.fmt(steep_pct, '%')}", f"{steep} of {n} sample points"),
     ]
     if aspect:
         rows.append(("Faces", str(aspect).replace("_", " ")))
@@ -285,7 +281,7 @@ def terrain(ctx: Ctx) -> CharacteristicResult:
         {"fill": SLOPE_FILLS[_slope_class(s.values["slope_deg"])], "fillOpacity": 0.7}
         if isinstance(s.values.get("slope_deg"), (int, float)) else None)))
     return CharacteristicResult(
-        id="terrain", status=status, summary=f"Median {_num(median)}% · {steep} of {n} points over {STEEP_PCT}%",
+        id="terrain", status=status, summary=f"Median {_num(median)}% · {steep} of {n} points over {crit.fmt(steep_pct, '%')}",
         metric=f"{_num(median)}%", metric_caption="median slope across the drawn area", meaning=meaning, rows=rows,
         source_line=_source_line(ctx.used), measurements=list(ctx.used), layer=layer,
     )
@@ -303,12 +299,14 @@ def elevation(ctx: Ctx) -> CharacteristicResult:
     low, high = min(pts, key=lambda p: p[1]), max(pts, key=lambda p: p[1])
     diff = high[1] - low[1]
     dg = 1 if diff < 10 else 0  # "146.2–146.9 m", not "146–146 m"
-    good_max, flag_above = ELEVATION.get(ctx.intent, ELEVATION["house"])
+    good_max, flag_above = ctx.crit["elevation.good_max_m"], ctx.crit["elevation.flag_above_m"]
     status = _status_from(diff, good_max, flag_above)
     meaning = {
-        "good": "A small height difference. The building can sit on one level without large earthworks.",
-        "look": "A moderate height difference. Plan the building along the slope to keep earthworks small.",
-        "flag": "A large height difference across the drawn area. Expect terraces or a split-level design.",
+        "good": f"The height difference is within the team's good threshold ({crit.fmt(good_max, 'm')}).",
+        "look": (f"The height difference is above the team's good threshold ({crit.fmt(good_max, 'm')}). "
+                 "Plan the building along the slope to keep earthworks small."),
+        "flag": (f"The height difference is above the team's red-flag threshold ({crit.fmt(flag_above, 'm')}). "
+                 "Expect terraces or a split-level design."),
     }[status]
     layer = ResultLayer(
         features={"type": "FeatureCollection", "features": []},
@@ -373,7 +371,7 @@ def flood(ctx: Ctx) -> CharacteristicResult:
             summary += f" · 100-year depth up to {d100.value:.1f} m"
         meaning = ("Part of the drawn area floods in the official river flood maps. Expect a flood study and possible "
                    "restrictions on where and how to build; check with the ACA and the ajuntament.")
-    elif near_m is not None and near_m <= FLOOD_NEAR_M:
+    elif near_m is not None and near_m <= ctx.crit["flood.near_m"]:
         status = "look"
         summary = f"Dry in the maps, but flooded ground {fmt_distance(near_m)} away"
         meaning = ("The drawn area itself is outside the mapped flood zones, but flooded ground is very close. "
@@ -420,7 +418,7 @@ def electricity(ctx: Ctx) -> CharacteristicResult:
     if sub is None:
         return _unknown("electricity", ctx, "to the nearest grid substation",
                         "Locatan returned no grid data for the drawn area.", [("Nearest substation", "No data")])
-    good_max, flag_above = ELECTRICITY.get(ctx.intent, ELECTRICITY["house"])
+    good_max, flag_above = ctx.crit["electricity.good_max_m"], ctx.crit["electricity.flag_above_m"]
     status = _status_from(sub, good_max, flag_above)
     rows = [("Nearest substation", fmt_distance(sub))]
     if hv is not None:
@@ -496,7 +494,7 @@ def road(ctx: Ctx) -> CharacteristicResult:
                         [("Nearest main road", "No data"), access_row])
     statuses: list[ResultStatus] = []
     if d is not None:
-        good_max, flag_above = ROAD.get(ctx.intent, ROAD["house"])
+        good_max, flag_above = ctx.crit["road.good_max_m"], ctx.crit["road.flag_above_m"]
         statuses.append(_status_from(d, good_max, flag_above))
     if access is not None:
         statuses.append(ACCESS_STATUS[access])
@@ -577,7 +575,7 @@ def protected(ctx: Ctx) -> CharacteristicResult:
         status: ResultStatus = "flag"
         summary = "Inside a Natura 2000 site" + (f" · {name}" if name else "")
         meaning = "Part of the drawn area lies in a Natura 2000 site. Works there need an environmental assessment and may be restricted."
-    elif dist is not None and dist <= NATURA_NEAR_M:
+    elif dist is not None and dist <= ctx.crit["protected.near_m"]:
         status, summary = "look", f"Natura 2000 site {fmt_distance(dist)} away"
         meaning = "A Natura 2000 site is close. Works near its edge may need an environmental report."
     else:
@@ -607,10 +605,14 @@ BUILDERS: dict[str, Callable[[Ctx], CharacteristicResult]] = {
 
 
 def build(cid: str, *, polygon: dict, centroid: tuple[float, float], samples: list[Sample], spacing_m: float,
-          measurements: dict[str, Measurement], intent: str) -> CharacteristicResult:
+          measurements: dict[str, Measurement], intent: str, criteria: Resolved | None = None) -> CharacteristicResult:
+    """One card, judged by `criteria` (the defaults for `intent` when None)."""
+    used = criteria if criteria is not None else crit.resolve(None, intent)
     ctx = Ctx(polygon=shape(polygon), centroid=centroid, samples=samples, spacing_m=spacing_m,
-              measurements=measurements, intent=intent)
-    return BUILDERS[cid](ctx)
+              measurements=measurements, crit=used)
+    result = BUILDERS[cid](ctx)
+    result.criteria = crit.text(cid, used)
+    return result
 
 
 # ---------- Report charts: only from sample points and cited measurements ----------

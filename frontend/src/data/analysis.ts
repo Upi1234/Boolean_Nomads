@@ -94,9 +94,82 @@ export interface Result {
   sourceLine: string
   measurements: Measurement[]
   layer: ResultLayer | null
+  /** The team's criteria this card was judged by, in words (backend criteria.text). Empty on
+   *  reports made before criteria existed. Never a planning or legal rule. */
+  criteria: string
 }
 
 export type Results = Partial<Record<CharacteristicId, Result>>
+
+/* ---------- The team's criteria (backend app/criteria.py, models.Criteria) ---------- */
+
+/** One threshold the team can change, with its default for the chosen house type. */
+export interface CriterionDef {
+  key: string
+  characteristic: CharacteristicId
+  label: string
+  unit: '%' | 'm'
+  min: number
+  max: number
+  step: number
+  default: number
+  help: string | null
+}
+
+/** GET /api/criteria/defaults?intent=… */
+export interface CriteriaDefaults {
+  intent: IntentId
+  thresholds: CriterionDef[]
+  /** [good up to, red flag above]: the red flag can't be lower than the good threshold. */
+  pairs: [string, string][]
+  dealbreakers: CharacteristicId[]
+  /** Characteristics that never give a pass or a red flag, so can't be deal-breakers. */
+  notDealbreakers: CharacteristicId[]
+}
+
+/** The team's overrides (backend models.Criteria): only what differs from the defaults.
+ *  dealbreakers null = the default list. */
+export interface TeamCriteria {
+  thresholds: Record<string, number>
+  dealbreakers: CharacteristicId[] | null
+}
+
+export const emptyCriteria = (): TeamCriteria => ({ thresholds: {}, dealbreakers: null })
+
+/** "12%", "2,000 m". */
+export const fmtCriterion = (v: number, unit: string) => (unit === '%' ? `${v.toLocaleString('en-US')}%` : `${v.toLocaleString('en-US')} ${unit}`)
+
+/** The value in use: the team's, or the default. */
+export const criterionValue = (def: CriterionDef, team: TeamCriteria) => team.thresholds[def.key] ?? def.default
+
+export const dealbreakersOf = (team: TeamCriteria, defaults: CriteriaDefaults) => team.dealbreakers ?? defaults.dealbreakers
+
+/** What the backend would refuse, by threshold key, for the ticked characteristics only. */
+export function criteriaErrors(defaults: CriteriaDefaults, team: TeamCriteria, ids: CharacteristicId[]): Record<string, string> {
+  const byKey = new Map(defaults.thresholds.map((d) => [d.key, d]))
+  const errors: Record<string, string> = {}
+  for (const d of defaults.thresholds) {
+    if (!ids.includes(d.characteristic)) continue
+    const v = criterionValue(d, team)
+    if (!Number.isFinite(v) || v < d.min || v > d.max) errors[d.key] = `Between ${fmtCriterion(d.min, d.unit)} and ${fmtCriterion(d.max, d.unit)}`
+  }
+  for (const [good, flag] of defaults.pairs) {
+    const g = byKey.get(good)
+    const f = byKey.get(flag)
+    if (!g || !f || !ids.includes(f.characteristic) || errors[flag] || errors[good]) continue
+    if (criterionValue(f, team) < criterionValue(g, team)) errors[flag] = `Can't be lower than the good threshold (${fmtCriterion(criterionValue(g, team), g.unit)})`
+  }
+  return errors
+}
+
+/** The overrides to send for these characteristics (others are kept with the report, not sent). */
+export function criteriaFor(team: TeamCriteria, defaults: CriteriaDefaults | null, ids: CharacteristicId[]): TeamCriteria {
+  const keep = (key: string) => {
+    const d = defaults?.thresholds.find((x) => x.key === key)
+    return d ? ids.includes(d.characteristic) : ids.some((id) => key.startsWith(`${id}.`))
+  }
+  return { thresholds: Object.fromEntries(Object.entries(team.thresholds).filter(([k]) => keep(k))), dealbreakers: team.dealbreakers }
+}
 
 /** The backend's verdict: fixed wording (CLAUDE.md rule 4), never "buildable". */
 export interface ApiVerdict {

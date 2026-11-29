@@ -39,6 +39,8 @@ export interface ReportSectionData {
   /** The figures are mock or modelled (source says "estimate"). */
   estimate: boolean
   note: string
+  /** The team's criteria this section was judged by, in words ('' on older reports). */
+  criteria: string
 }
 
 export interface SlopeChart {
@@ -69,6 +71,8 @@ export interface ReportDocData {
   area: string
   perimeter: string
   verdict: { title: string; summary: string; dot: string; tint: string }
+  /** The team's criteria behind the verdict; null on reports made before criteria existed. */
+  criteria: { dealbreakers: string[]; changed: boolean } | null
   /** Shown under the verdict: Locatan did not answer for part of the run, and/or the drawn
    *  outline disagrees with the stated plot area. */
   notice: string | null
@@ -113,7 +117,7 @@ export function buildReportData(report: Report, project: Project | undefined, me
       return {
         id, title: c.title, status: 'unknown' as const, summary: 'No data', metric: 'No data', caption: 'not analysed',
         meaning: report.error ?? 'No result for this characteristic. Run the analysis again.', rows: [],
-        source: c.source, sourceLine: 'none', estimate: false, note: edits.charNotes[id]?.trim() ?? '',
+        source: c.source, sourceLine: 'none', estimate: false, note: edits.charNotes[id]?.trim() ?? '', criteria: '',
       }
     }
     return {
@@ -129,6 +133,7 @@ export function buildReportData(report: Report, project: Project | undefined, me
       sourceLine: r.sourceLine.replace(/^Source:\s*/, ''),
       estimate: isEstimate(r.sourceLine) || r.rows.some(([, v]) => isEstimate(v)),
       note: edits.charNotes[id]?.trim() ?? '',
+      criteria: r.criteria ?? '',
     }
   })
 
@@ -166,6 +171,12 @@ export function buildReportData(report: Report, project: Project | undefined, me
     area: areaText(report, stats?.area ?? null),
     perimeter: stats ? formatLength(stats.perimeter) : '—',
     verdict: { title: v.title, summary: v.summary, dot: v.dot, tint: v.tint },
+    criteria: report.dealbreakers
+      ? {
+          dealbreakers: RESULTS_ORDER.filter((id) => report.dealbreakers!.includes(id) && report.queue.includes(id)).map((id) => charById(id).title),
+          changed: sections.some((x) => x.criteria.includes('(changed by the team)')),
+        }
+      : null,
     // Without a verdict the error is already its summary.
     notice: [report.verdict ? report.error : null, report.area?.note].filter(Boolean).join(' ') || null,
     snapshot: report.snapshot ?? null,

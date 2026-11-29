@@ -45,6 +45,7 @@ const s = StyleSheet.create({
   verdictSummary: { fontSize: 9, color: SECONDARY, marginTop: 1 },
   // Locatan did not answer for part of the run, or the drawn and stated areas disagree.
   notice: { marginTop: 8, padding: 8, borderRadius: 6, backgroundColor: '#FDF1CF', color: '#7A5600', fontSize: 8.5 },
+  criteriaNote: { marginTop: 6, fontSize: 8.5, color: SECONDARY },
   // The snapshot is 640×360 (16:9) and the text column is 507pt wide.
   snapshot: { marginTop: 14, width: 507, height: 285, borderRadius: 6 },
   snapshotEmpty: { marginTop: 14, height: 120, borderRadius: 6, backgroundColor: PANEL, alignItems: 'center', justifyContent: 'center' },
@@ -110,6 +111,15 @@ function Cover({ d }: { d: ReportDocData }) {
           <Text style={s.verdictSummary}>{t(d.verdict.summary)}</Text>
         </View>
       </View>
+      {d.criteria && (
+        <Text style={s.criteriaNote}>
+          {t(
+            `${d.criteria.dealbreakers.length ? `Deal-breakers chosen by the team: ${d.criteria.dealbreakers.join(', ')}.` : 'The team chose no deal-breakers.'} ` +
+              `${d.criteria.changed ? 'Some thresholds were changed by the team (marked in each section). ' : ''}` +
+              'The thresholds and deal-breakers are the team’s own criteria, not planning or legal rules.',
+          )}
+        </Text>
+      )}
       {d.notice && <Text style={s.notice}>{t(d.notice)}</Text>}
       {d.snapshot ? (
         <>
@@ -189,6 +199,14 @@ function Section({ x }: { x: ReportSectionData }) {
           </View>
         ) : null}
       </View>
+      {x.criteria ? (
+        <View style={{ marginTop: 6 }}>
+          <Text style={{ fontSize: 8, color: SECONDARY }}>
+            <Text style={{ fontFamily: 'Helvetica-Bold' }}>Team criteria (not a legal rule): </Text>
+            {t(x.criteria)}
+          </Text>
+        </View>
+      ) : null}
       {x.note ? (
         <View style={[s.box, { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: HAIRLINE }]}>
           <Text style={s.boxLabel}>Team note</Text>
