@@ -13,7 +13,6 @@ import {
   FOOTPRINT_STEP,
   INTENTS,
   charById,
-  estimateSeconds,
   formatArea,
   formatLength,
   formatLngLat,
@@ -138,7 +137,7 @@ export function ConfigurePanel() {
         <div className="text-ui-fg-secondary text-xs/4">
           {selected.length === 0
             ? '0 selected'
-            : `${selected.length} of ${CHARACTERISTICS.length} selected · about ${estimateSeconds(selected.length)} s`}
+            : `${selected.length} of ${CHARACTERISTICS.length} selected · under a minute`}
         </div>
         <div className="flex items-center gap-2">
           <button type="button" onClick={back} className="h-9 flex items-center px-3.5 rounded-lg text-ui-icon text-[13px]/4 cursor-pointer hover:bg-ui-track">

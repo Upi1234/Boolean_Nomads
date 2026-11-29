@@ -207,7 +207,7 @@ const freshAnalysis = (): Analysis => ({
   vertices: [],
   closed: false,
   configStep: 'what',
-  selected: [],
+  selected: [...DEFAULT_SELECTED],
   intent: null,
   floors: null,
   footprint: null,

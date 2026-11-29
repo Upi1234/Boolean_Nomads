@@ -41,11 +41,10 @@ Rule until the freeze: only fix what breaks the demo path (DESIGN.md section 6).
 1. **Share** copies a link that only reopens the project in the same browser. Fine for the demo
    if nobody opens it elsewhere; say so if asked.
 2. **Water & sewer and Land cover are always "No data"** (no screen for team values yet, and land
-   cover is never judged). With both ticked, the best verdict is "Meets criteria with points to
-   look at". Explain it in the pitch ("the open items are the team's to close"), or untick them
-   for the demo.
-3. **An uncached plot takes about 30 s** (the UI says about 20). Run the demo plot once on the
-   deployed app before presenting, or use `DEMO_MODE=1`.
+   cover is never judged). They now start unticked; if a user ticks them, the best verdict is
+   "Meets criteria with points to look at".
+3. **An uncached plot takes about 30 s** (the UI now says "under a minute"). Run the demo plot once
+   before presenting, or use `DEMO_MODE=1`.
 
 ## Before the freeze (in this order)
 

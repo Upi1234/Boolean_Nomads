@@ -4,7 +4,7 @@
 
 Smart Valley helps a small team (architect, client, engineer) judge a piece of land before anyone
 commits to it. Draw the plot on a map, choose what to analyse and what you want to build, and
-about 20 seconds later each characteristic comes back as a card with a clear status, what it means
+in under a minute each characteristic comes back as a card with a clear status, what it means
 for building, and the official source behind every figure. The result opens as a report the team
 can annotate and download as a PDF for the client.
 

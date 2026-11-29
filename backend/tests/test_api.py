@@ -49,6 +49,8 @@ def test_characteristics_match_frontend_keys(client):
     cs = {c["id"]: c for c in client.get("/api/characteristics").json()}
     assert cs["terrain"]["defaultSelected"] is True and cs["terrain"]["analysingHint"]
     assert cs["protected"]["defaultSelected"] is False
+    # Without team values these always come back No data, so they start unticked.
+    assert cs["water"]["defaultSelected"] is False and cs["land"]["defaultSelected"] is False
 
 
 def test_results_cover_exactly_the_selection(client):

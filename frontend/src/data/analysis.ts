@@ -28,13 +28,15 @@ export const CHARACTERISTICS: Characteristic[] = [
   { id: 'elevation', title: 'Elevation', description: 'Height range across the plot', source: 'ICGC · 2 m terrain model', defaultSelected: true, analysingHint: 'Height range', skeleton: [120, 70] },
   { id: 'flood', title: 'Flood risk', description: 'River flood zones, 10 to 500-year', source: 'MITECO SNCZI · JRC flood maps', defaultSelected: true, analysingHint: 'Flood zones', skeleton: [150, 80] },
   { id: 'electricity', title: 'Electricity supply', description: 'Nearest substation and high-voltage line', source: 'OpenStreetMap · CNMC', defaultSelected: true, analysingHint: 'Nearest substation', skeleton: [110, 80] },
-  { id: 'water', title: 'Water & sewer', description: 'Network on adjacent streets', source: 'Not open data · ask the ajuntament', defaultSelected: true, analysingHint: 'Network on adjacent streets', skeleton: [150, 80] },
+  { id: 'water', title: 'Water & sewer', description: 'Network on adjacent streets', source: 'Not open data · ask the ajuntament', defaultSelected: false, analysingHint: 'Network on adjacent streets', skeleton: [150, 80] },
   { id: 'road', title: 'Road access', description: 'Nearest main road and railway', source: 'OpenStreetMap', defaultSelected: true, analysingHint: 'Nearest main road', skeleton: [130, 70] },
-  { id: 'land', title: 'Land cover', description: 'What covers the land today (not the planning class)', source: 'ICGC · land cover map 2024', defaultSelected: true, analysingHint: 'Land cover map', skeleton: [140, 90] },
+  { id: 'land', title: 'Land cover', description: 'What covers the land today (not the planning class)', source: 'ICGC · land cover map 2024', defaultSelected: false, analysingHint: 'Land cover map', skeleton: [140, 90] },
   { id: 'protected', title: 'Protected areas', description: 'Natura 2000 sites in and near the plot', source: 'EEA · Natura 2000', defaultSelected: false, analysingHint: 'Natura 2000', skeleton: [130, 80] },
 ]
 
 export const charById = (id: CharacteristicId) => CHARACTERISTICS.find((c) => c.id === id)!
+/** Ticked when an analysis starts. Water & sewer and Land cover are off: without values from the
+ *  team they always come back "No data", which would keep every verdict below "Meets all criteria". */
 export const DEFAULT_SELECTED = CHARACTERISTICS.filter((c) => c.defaultSelected).map((c) => c.id)
 
 /** Order the generator works through (board 3: electricity is "3 of 7"). */
@@ -42,8 +44,6 @@ export const ANALYSIS_ORDER: CharacteristicId[] = ['terrain', 'flood', 'electric
 /** "All" order in the results list (board 4 order, before sorting by risk). */
 export const RESULTS_ORDER: CharacteristicId[] = ['terrain', 'water', 'electricity', 'flood', 'elevation', 'road', 'land', 'protected']
 
-/** Rough run time shown in the configure footer (7 → "about 20 s"). */
-export const estimateSeconds = (n: number) => Math.max(5, Math.round((n * 3) / 5) * 5)
 
 /* ---------- Building intent (step 3) ---------- */
 

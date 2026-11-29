@@ -112,7 +112,7 @@ function Card({ closing }: { closing: boolean }) {
           <span className="font-medium text-white text-[13px]/4">Draw plot</span>
         </button>
 
-        <p className="text-ui-fg-muted text-[11px]/3.5">Full analysis available in Catalonia · about 20 seconds</p>
+        <p className="text-ui-fg-muted text-[11px]/3.5">Full analysis available in Catalonia · under a minute</p>
       </div>
     </section>
   )

@@ -9,7 +9,7 @@ Markers: [UNVERIFIED] = not confirmed by a real person or a real API call. [ASSU
 
 ## 1. The idea in one paragraph
 
-Smart Valley is a workspace where a team (architect, client, engineer) evaluates a piece of land. A user draws a plot on a 2D map, picks what to analyse (terrain, elevation, flood, electricity, water and sewer, road access, land cover, protected areas), the building type, and the team's own criteria: what counts as good, what to look at, what is a red flag, and which results are deal-breakers. In about 20 seconds each characteristic comes back as a card with a clear status, a plain-language meaning and its source, and the plot gets a verdict such as "Deal-breaker failed · deal-breaker: Flood risk". The result opens as a report the team can annotate and download as a PDF for the client. Every figure shows where it came from, taken from the Locatan API. Whatever Locatan cannot cover (planning class, water and sewer connection, site visit) is shown as an open item, never guessed: gaps are expected, and filling them is the team's work.
+Smart Valley is a workspace where a team (architect, client, engineer) evaluates a piece of land. A user draws a plot on a 2D map, picks what to analyse (terrain, elevation, flood, electricity, water and sewer, road access, land cover, protected areas), the building type, and the team's own criteria: what counts as good, what to look at, what is a red flag, and which results are deal-breakers. In under a minute each characteristic comes back as a card with a clear status, a plain-language meaning and its source, and the plot gets a verdict such as "Deal-breaker failed · deal-breaker: Flood risk". The result opens as a report the team can annotate and download as a PDF for the client. Every figure shows where it came from, taken from the Locatan API. Whatever Locatan cannot cover (planning class, water and sewer connection, site visit) is shown as an open item, never guessed: gaps are expected, and filling them is the team's work.
 
 ## 2. Challenge
 
@@ -73,7 +73,7 @@ Known competitor: Autodesk Forma Site Design (site planning, 3D massing, environ
 | # | User story | Done when | Status |
 |---|---|---|---|
 | 1 | As an architect, I want to draw my plot on a map so that the analysis covers exactly my site | A polygon is on the map with its area | Built |
-| 2 | As an architect, I want a site analysis in under a minute so that I skip days of data collection | Cards with a status and a verdict appear after "Finish & generate" | Built: 8 characteristics, about 20 s |
+| 2 | As an architect, I want a site analysis in under a minute so that I skip days of data collection | Cards with a status and a verdict appear after "Finish & generate" | Built: 8 characteristics, under a minute |
 | 3 | As an architect, I want to see the source of every figure so that I can cite it to a client | Every card and PDF section shows its source and vintage | Built |
 | 4 | As an architect, I want to set my own criteria so that the verdict reflects what matters for this building | Changing a threshold or a deal-breaker and re-running changes the card and the verdict | Built: the Criteria step |
 | 5 | As an architect, I want to export the report so that I can send it to my client | A PDF downloads | Built: with the team's title, introduction, notes and charts |
@@ -123,9 +123,9 @@ The app never claims that building is legally allowed. Locatan's parcel and perm
 ### Demo path
 1. Marta opens Smart Valley on a plot in Vallvidrera (Barcelona), satellite view.
 2. She clicks Draw plot, draws the plot, and the configure panel opens with its area.
-3. She keeps the characteristics, picks "Single-family", 2 floors.
+3. She keeps the characteristics ticked by default, picks "Single-family", 2 floors.
 4. In Criteria she sees the defaults, makes Elevation a deal-breaker and lowers its red flag.
-5. "Finish & generate": in about 20 seconds the cards fill in, and the verdict turns to "Deal-breaker failed · deal-breaker: Elevation".
+5. "Finish & generate": in under a minute the cards fill in, and the verdict turns to "Deal-breaker failed · deal-breaker: Elevation".
 6. She opens Elevation: the metric, what it means, the source, and the team-criteria line with her change marked.
 7. She opens the report, adds an introduction, and downloads the PDF for her client.
 

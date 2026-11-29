@@ -64,11 +64,11 @@ CHARACTERISTICS: list[CharacteristicInfo] = [
     CharacteristicInfo("electricity", "Electricity supply", "Nearest substation, high-voltage line, grid capacity",
                        "OpenStreetMap power data · CNMC", ("centroid",), "Nearest substation"),
     CharacteristicInfo("water", "Water & sewer", "Network on adjacent streets",
-                       "Not in Locatan · ask the ajuntament", (), "Network on adjacent streets"),
+                       "Not in Locatan · ask the ajuntament", (), "Network on adjacent streets", default_selected=False),
     CharacteristicInfo("road", "Road access", "Nearest main road and railway",
                        "OpenStreetMap", ("centroid",), "Nearest main road"),
     CharacteristicInfo("land", "Land cover", "What covers the land today (not the planning class)",
-                       "ICGC · land cover map 2024", ("samples",), "Land cover map"),
+                       "ICGC · land cover map 2024", ("samples",), "Land cover map", default_selected=False),
     CharacteristicInfo("protected", "Protected areas", "Natura 2000 sites in and near the plot",
                        "EEA · Natura 2000", ("samples", "centroid"), "Natura 2000", default_selected=False),
 ]

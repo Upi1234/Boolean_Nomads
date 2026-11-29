@@ -66,16 +66,18 @@ back once they do something (rule 7; PLAN.md, Next).
 
 ## Analysis flow
 
-1. **Start card:** "Draw plot", "Full analysis available in Catalonia · about 20 seconds".
+1. **Start card:** "Draw plot", "Full analysis available in Catalonia · under a minute".
 2. **Define your plot** (card while drawing): click the corners; the ring closes on the first
    point, a double-click or "Finish plot"; Backspace removes the last corner.
 3. **Configure panel** (480 px, right): steps on the left (a horizontal stepper below 1280 px),
-   each ticked when done. Footer: "<n> of 8 selected · about <s> s", Back, Next, and on Review
+   each ticked when done. Footer: "<n> of 8 selected · under a minute", Back, Next, and on Review
    "Finish & generate" (disabled with a hint until the steps are complete and the criteria valid).
    Header: help, "Reset choices", close.
    - **Plot:** area, perimeter, corners; "Redraw plot".
    - **What to analyse:** the 8 characteristic cards (title, description, source on hover),
-     Select all / Clear. Protected areas is off by default.
+     Select all / Clear. A new analysis starts with Terrain, Elevation, Flood, Electricity and Road
+     ticked; Water & sewer and Land cover (always "No data" until the team can enter values) and
+     Protected areas are off.
    - **Building intent:** house type (Single-family, Semi-detached, Small block), floors (1–3),
      approximate footprint (optional slider, 60–400 m²).
    - **Criteria:** "Your team's own thresholds for good, look at and red flag, and which results
