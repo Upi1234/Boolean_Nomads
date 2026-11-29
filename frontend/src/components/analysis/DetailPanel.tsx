@@ -210,7 +210,7 @@ export function DetailPanel() {
 
         <p className="text-ui-fg-muted text-[11px]/3.5">Click the plot on the map to see every result at once.</p>
 
-        {/* "Comment on this" comes back with comments on the map (PLAN.md, Next). */}
+        {/* "Comment on this" comes back with comments on the map (docs/PLAN.md, Next). */}
         {r.layer && (
           <button
             type="button"

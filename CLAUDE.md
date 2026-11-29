@@ -1,4 +1,4 @@
-# Smart Valley
+# Sòl
 
 A workspace where a small team (architect, client, engineer) evaluates a plot of land. Draw a plot
 on a map, pick what to analyse, the building type and the team's own criteria, and get one result
@@ -10,7 +10,7 @@ the developers.
 Hackathon build: HackEPS 2026, Locatan track.
 **Hard deadline: Sun 29 Nov 2026, 11:00. Code freeze 09:00.**
 
-Read before working: `DESIGN.md` (product), `PLAN.md` (status and what is next),
+Read before working: `docs/DESIGN.md` (product), `docs/PLAN.md` (status and what is next),
 `docs/UI_SPEC.md` (the screens), `docs/REPORT_SPEC.md` (result cards, criteria and the report).
 Field keys: `docs/locatan-fields.md`.
 
@@ -54,7 +54,7 @@ frontend/src/
   components/            TabBar, Dashboard, TopLeftBar, TopRightBar, LeftPanel, MapView, Toolbar, SearchBox, ...
   components/analysis/   the analysis flow: start card, define plot, configure panel, generating overlay, detail panel
   components/report/     report viewer (view / edit) and the PDF document
-docs/                    UI and report specs, locatan-fields.md
+docs/                    DESIGN.md, PLAN.md, UI and report specs, locatan-fields.md
 ```
 
 ## Commands
@@ -151,7 +151,7 @@ GET  /api/fields ; GET /api/presets
 ```
 
 The frontend uses `/projects`, `/projects/{id}/criteria`, `/projects/{id}/results` and
-`/criteria/defaults`. The others are ready for the Next items in PLAN.md.
+`/criteria/defaults`. The others are ready for the Next items in docs/PLAN.md.
 
 Frontend routes: `#/dashboard`, `#/project/:id`. The report opens in a viewer over the map.
 
@@ -192,14 +192,14 @@ Frontend routes: `#/dashboard`, `#/project/:id`. The report opens in a viewer ov
 6. **Cache everything from Locatan** in SQLite keyed by (rounded lat/lng, field set). `DEMO_MODE=1`
    serves `fixtures/` with no network at all.
 7. **No dead controls.** A button or tool that does nothing is not rendered. Anything under
-   "Won't" in PLAN.md is not built, even as a stub.
+   "Won't" in docs/PLAN.md is not built, even as a stub.
 8. The map is generic: the user can go anywhere and search any address. Data depth is only
    promised for Catalonia. Outside it, say so in the UI; never hard-code a city, and never block
    drawing outside Catalonia.
 
 ## Working rules for Claude
 
-- Follow `PLAN.md`. Before the code freeze, only fix what breaks the demo path.
+- Follow `docs/PLAN.md`. Before the code freeze, only fix what breaks the demo path.
 - One task per session, small diffs. Run `pytest -q` and `npm run build` (or `tsc -b`) before saying done.
 - `git pull` before starting and after finishing.
 - Do not add dependencies, change the stack, or restructure folders without asking.
@@ -208,4 +208,4 @@ Frontend routes: `#/dashboard`, `#/project/:id`. The report opens in a viewer ov
 - Match `docs/UI_SPEC.md`.
 - Plain, boring code. No auth, no websockets, no background workers, no migrations framework.
 - Never run `git push --force`, never commit `.env`, never delete `fixtures/`.
-- If something in DESIGN.md is marked [UNVERIFIED] and the code depends on it, say so instead of guessing.
+- If something in docs/DESIGN.md is marked [UNVERIFIED] and the code depends on it, say so instead of guessing.

@@ -7,7 +7,7 @@ import { DISCLAIMER } from '../../data/reportData'
 
 export const S = {
   docSubject: 'Preliminary site assessment',
-  docAuthor: 'Smart Valley',
+  docAuthor: 'Sòl',
   headerRight: 'Preliminary site assessment',
   page: (n: number, total: number) => `Page ${n} of ${total}`,
 

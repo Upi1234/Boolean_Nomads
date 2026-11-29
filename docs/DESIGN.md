@@ -1,15 +1,15 @@
-# Smart Valley — Design
+# Sòl — Design
 
 Team: Artem, Hugo | Hackathon: HackEPS 2026 | Track / sponsor: Locatan, "Build a real business with Locatan" (€500)
 Deadline: Sun 29 Nov 2026, 11:00 | Submission: GitHub repo, description, demo, presentation (exact format announced 3 h before the end). We demo locally on our laptop.
 Judging: no written criteria. Locatan mentor (at the event): they want something really thought through, a complete product, and a wow effect; complexity matters little. Team's reading: attractiveness to investors is the main thing.
 
 Markers: [UNVERIFIED] = not confirmed by a real person or a real API call. [ASSUMPTION] = our guess.
-(Working name during the night: SiteScout. The product is Smart Valley.)
+(Working names: SiteScout, then Smart Valley. The product is Sòl.)
 
 ## 1. The idea in one paragraph
 
-Smart Valley is a workspace where a team (architect, client, engineer) evaluates a piece of land. A user draws a plot on a 2D map, picks what to analyse (terrain, elevation, flood, electricity, water and sewer, main road access, land cover, protected areas), the building type, and the team's own criteria: what counts as good, what to look at, what is a red flag, and which results are deal-breakers. In under a minute each characteristic comes back as a card with a clear status, a plain-language meaning and its source, and the plot gets a verdict such as "Deal-breaker failed · deal-breaker: Flood risk". The result opens as a report the team can annotate and download as a PDF for the client. Every figure shows where it came from, taken from the Locatan API. Whatever Locatan cannot cover (planning class, water and sewer connection, site visit) is shown as an open item, never guessed: gaps are expected, and filling them is the team's work.
+Sòl is a workspace where a team (architect, client, engineer) evaluates a piece of land. A user draws a plot on a 2D map, picks what to analyse (terrain, elevation, flood, electricity, water and sewer, main road access, land cover, protected areas), the building type, and the team's own criteria: what counts as good, what to look at, what is a red flag, and which results are deal-breakers. In under a minute each characteristic comes back as a card with a clear status, a plain-language meaning and its source, and the plot gets a verdict such as "Deal-breaker failed · deal-breaker: Flood risk". The result opens as a report the team can annotate and download as a PDF for the client. Every figure shows where it came from, taken from the Locatan API. Whatever Locatan cannot cover (planning class, water and sewer connection, site visit) is shown as an open item, never guessed: gaps are expected, and filling them is the team's work.
 
 ## 2. Challenge
 
@@ -30,7 +30,7 @@ We first explored a tool that helps renters judge an area. We asked other partic
 - Consequence for us: no heavy 3D; one user, one decision, one finished output.
 - Second talk, after hearing the pitch: said the idea is great, and asked how we decide whether a plot is worth building on. Our answer is section 6, "How the verdict works".
 
-### Assumptions behind Smart Valley
+### Assumptions behind Sòl
 1. Architects and small developers do a first site analysis before a client buys or commits to a plot. [UNVERIFIED]
 2. The data for it comes from many public sources and collecting it takes days. [UNVERIFIED]
 3. They need to cite where each figure comes from when they report to a client. [UNVERIFIED]

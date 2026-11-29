@@ -1,8 +1,8 @@
-# Smart Valley
+# Sòl
 
 **Draw a plot, set your criteria, get the site report, every number cited.**
 
-Smart Valley helps a small team (architect, client, engineer) judge a piece of land before anyone
+Sòl helps a small team (architect, client, engineer) judge a piece of land before anyone
 commits to it. Draw the plot on a map, choose what to analyse and what you want to build, and
 in under a minute each characteristic comes back as a card with a clear status, what it means
 for building, and the official source behind every figure. The result opens as a report the team
@@ -76,9 +76,9 @@ http://localhost:8000 (FastAPI serves the built app).
 Optional, the same in one Docker image:
 
 ```bash
-docker build -t smart-valley .
-docker run -p 8000:8000 --env-file backend/.env smart-valley     # http://localhost:8000
-docker run -p 8000:8000 -e DEMO_MODE=1 smart-valley               # no network
+docker build -t sol .
+docker run -p 8000:8000 --env-file backend/.env sol     # http://localhost:8000
+docker run -p 8000:8000 -e DEMO_MODE=1 sol               # no network
 ```
 
 Tests: `cd backend && pytest -q`. Type check and build: `cd frontend && npm run build`.
@@ -90,8 +90,8 @@ MapLibre GL, zustand and react-pdf on the frontend. No LLM.
 
 ## Docs
 
-- [DESIGN.md](DESIGN.md): the problem, the persona, the ideas we dropped, the MVP and the business case.
-- [PLAN.md](PLAN.md): status and what is next.
+- [docs/DESIGN.md](docs/DESIGN.md): the problem, the persona, the ideas we dropped, the MVP and the business case.
+- [docs/PLAN.md](docs/PLAN.md): status and what is next.
 - [docs/REPORT_SPEC.md](docs/REPORT_SPEC.md): every card's logic, the criteria and their defaults, the report.
 - [docs/UI_SPEC.md](docs/UI_SPEC.md): the screens.
 - [docs/locatan-fields.md](docs/locatan-fields.md): the Locatan fields we checked and use.

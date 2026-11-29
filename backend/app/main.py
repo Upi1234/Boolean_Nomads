@@ -34,7 +34,7 @@ from .models import (
 )
 from .sampling import PolygonError, sample
 
-app = FastAPI(title="SiteScout")
+app = FastAPI(title="Sòl")
 # Vite dev server (npm run dev) calling :8000 directly, until it proxies /api. Same origin in production.
 app.add_middleware(
     CORSMiddleware,

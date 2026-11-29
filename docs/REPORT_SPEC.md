@@ -10,7 +10,7 @@ Architectural site analyses cover the same families of information regardless of
 location and legal description, physical features (topography, hydrology, soil), climate,
 access and circulation, utilities, surrounding context, sensory factors (views, noise),
 regulations, and a closing synthesis of constraints and opportunities. Part comes from desk
-research, part only from a site visit. Smart Valley fills the desk-research part from Locatan as
+research, part only from a site visit. Sòl fills the desk-research part from Locatan as
 a first draft. The team completes the rest: it fills what Locatan leaves empty and corrects what
 it knows better. Empty fields are expected; each one is an open item, not an error.
 

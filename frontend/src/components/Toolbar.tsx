@@ -13,7 +13,7 @@ interface ToolDef {
 }
 
 /** Only tools that work are shown (CLAUDE.md rule 7). Measure, Comment and Note come back once
- *  they do something on the map (PLAN.md, Next). */
+ *  they do something on the map (docs/PLAN.md, Next). */
 const TOOLS: ToolDef[] = [
   { id: 'select', label: 'Select', shortcut: 'V', icon: SelectIcon },
   { id: 'draw', label: 'Draw plot', shortcut: 'P', icon: DrawPlotIcon },
