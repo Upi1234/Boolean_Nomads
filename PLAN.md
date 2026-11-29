@@ -71,8 +71,7 @@ Rule until the freeze: only fix what breaks the demo path (DESIGN.md section 6).
 
 ## Next (after the hackathon)
 
-1. Team values for the other fields: the stated plot area (`team.plot_area_m2`, report header),
-   permitted use, maximum height, setback, gas; and correcting a Locatan value (e.g. the slope
+1. Team values for the other fields: permitted use, maximum height, setback, gas; and correcting a Locatan value (e.g. the slope
    after a survey). The backend accepts them already.
 2. Projects on the server, opened from the Share link by the whole team (the backend already
    stores projects; the browser keeps its own copy today).

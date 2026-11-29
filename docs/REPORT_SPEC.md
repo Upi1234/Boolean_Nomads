@@ -135,7 +135,8 @@ any other measurement. Deleting it brings back the Locatan value, or "no data".
 **Status:** the detail panel of the water & sewer, main road access and land cover cards records
 `team.water_connection`, `team.sewer_connection`, `team.road_access` and `team.planning_class`
 (`PUT` / `DELETE /api/projects/{id}/values/{key}`). A report keeps them and sends them to the next
-run of the plot. The other fields below are accepted by the backend; no screen asks for them yet.
+run of the plot. `team.plot_area_m2` is entered in the plot's details in the left column. The
+other fields below are accepted by the backend; no screen asks for them yet.
 
 Fields Locatan never returns, with fixed input types:
 

@@ -65,7 +65,11 @@ Project header, then two collapsible sections:
 - **Plots:** name (rename inline), drawn area "≈ 1,200 m²". Empty: "Draw a plot with Draw plot (P)
   in the toolbar". Menu: Rename, Zoom to, Change settings and re-run (the configure panel at the
   Criteria step, prefilled with the plot's last run), Re-run
-  analysis, Delete.
+  analysis, Delete. The row's details (chevron) show the drawn area, location and date, and
+  "Add the plot area (listing, deed, Catastro)": area in m², your name, where from; saved at
+  once on the plot's latest report and shown as "1,025 m² stated · <name>" with Remove. When it
+  differs from the drawn area by more than 20% the note shows there and in the PDF header. An
+  area under 20 m² is refused ("1.025" is a thousands dot, not a decimal).
 
 ## Bottom toolbar
 
@@ -145,7 +149,7 @@ the card, verdict, charts and map update with no Locatan call. A saved answer sh
 
 ## Next (not built)
 
-- Team values for the other fields (stated plot area, planning limits, gas) and corrections of
+- Team values for the other fields (planning limits, gas) and corrections of
   Locatan values.
 - Planning and legal / Site visit text boxes.
 - Projects saved on the server, so the Share link opens the same project for the whole team.

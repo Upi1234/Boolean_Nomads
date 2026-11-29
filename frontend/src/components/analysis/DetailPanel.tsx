@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useApp } from '../../store'
 import { TEAM_INPUTS, charById, type CharacteristicId, type Result, type ResultStatus } from '../../data/analysis'
 import { statusStyleOf } from '../../data/reportData'
+import { loadAuthor, rememberAuthor } from '../../lib/project'
 import { FLOAT } from '../ui'
 import { CharIcon, CloseIcon, InfoIcon } from './icons'
 
@@ -14,9 +15,6 @@ function StatusBadge({ id, result }: { id: CharacteristicId; result: { status: R
   )
 }
 
-/** Answers are signed: the name is remembered on this browser (there are no accounts). */
-const AUTHOR_KEY = 'smart-valley.author'
-
 const enteredOn = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 
 /**
@@ -27,13 +25,7 @@ const enteredOn = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { d
 function TeamAnswers({ id, reportId }: { id: CharacteristicId; reportId: string }) {
   const values = useApp((s) => s.reports.find((x) => x.id === reportId)?.teamValues)
   const canSave = useApp((s) => !!s.reports.find((x) => x.id === reportId)?.backendId)
-  const [author, setAuthor] = useState(() => {
-    try {
-      return localStorage.getItem(AUTHOR_KEY) ?? ''
-    } catch {
-      return ''
-    }
-  })
+  const [author, setAuthor] = useState(loadAuthor)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -54,11 +46,7 @@ function TeamAnswers({ id, reportId }: { id: CharacteristicId; reportId: string 
   const save = (key: string, value: string) => {
     const name = author.trim()
     if (!name) return setError('Add your name first: the answer is shown as entered by you.')
-    try {
-      localStorage.setItem(AUTHOR_KEY, name)
-    } catch {
-      /* storage disabled: the name is just not remembered */
-    }
+    rememberAuthor(name)
     void run(key, async () => {
       await useApp.getState().setTeamValue(reportId, key, value, name, note.trim() || null)
       setNote('')

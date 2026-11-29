@@ -1,5 +1,24 @@
 import type { Project } from '../store'
 
+/** Team answers are signed: the name is remembered on this browser (there are no accounts). */
+const AUTHOR_KEY = 'smart-valley.author'
+
+export function loadAuthor() {
+  try {
+    return localStorage.getItem(AUTHOR_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function rememberAuthor(name: string) {
+  try {
+    localStorage.setItem(AUTHOR_KEY, name)
+  } catch {
+    /* storage disabled: the name is just not remembered */
+  }
+}
+
 /** Where the project's plot is: last searched place, else the plot's centre, else "No plot yet". */
 export function projectLocation(p: Project) {
   if (p.location) return p.location

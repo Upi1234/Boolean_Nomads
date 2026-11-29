@@ -1,9 +1,9 @@
 import { useCallback, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { byNewest, onActivate, reportLevel, useApp, type Report, type SavedPlot } from '../store'
-import { VERDICT_CHIP, charById, formatDrawnArea, orderResults } from '../data/analysis'
+import { VERDICT_CHIP, charById, formatArea, formatDrawnArea, orderResults } from '../data/analysis'
 import { reportTitle, statusStyleOf } from '../data/reportData'
-import { projectLocation } from '../lib/project'
+import { loadAuthor, projectLocation, rememberAuthor } from '../lib/project'
 import { LEFT_PANEL_W, PANEL_EASE, PANEL_MS, mapHandle } from '../lib/mapHandle'
 import { DocIcon, HexagonIcon, MoreIcon, SmallChevronIcon, SpinnerIcon } from './icons'
 import { InlineName } from './InlineName'
@@ -316,8 +316,107 @@ function PlotRow({ plot }: { plot: SavedPlot }) {
             <dt className="sr-only">Created</dt>
             <dd>{new Date(plot.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</dd>
           </div>
+          <StatedArea plotId={plot.id} />
         </dl>
       )}
+    </div>
+  )
+}
+
+/**
+ * The plot area from the listing, the deed, Catastro or a surveyor (team value team.plot_area_m2),
+ * on the plot's latest report. The drawn outline is never the plot: when the two disagree by more
+ * than 20% the backend's note says so, here and in the PDF header.
+ */
+function StatedArea({ plotId }: { plotId: string }) {
+  const report = useApp((s) => s.reports.filter((r) => r.plotId === plotId && r.status === 'done').sort(byNewest)[0])
+  const tv = report?.teamValues?.['team.plot_area_m2']
+  const [open, setOpen] = useState(false)
+  const [area, setArea] = useState('')
+  const [author, setAuthor] = useState(loadAuthor)
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (!report?.backendId) return null
+
+  const run = async (job: () => Promise<void>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await job()
+      setOpen(false)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'The area could not be saved.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const save = () => {
+    const m2 = Number(area.replace(/[\s,]/g, ''))
+    if (!area.trim() || !Number.isFinite(m2) || m2 <= 0) return setError('Enter the area in m², e.g. 1025.')
+    // "1.025" is 1,025 m² in Spanish writing but 1.025 m² as a number: never store a guess.
+    if (m2 < 20) return setError('That is under 20 m². Write the area in m² without dots, e.g. 1025.')
+    const name = author.trim()
+    if (!name) return setError('Add your name: the area is shown as entered by you.')
+    rememberAuthor(name)
+    void run(() => useApp.getState().setTeamValue(report.id, 'team.plot_area_m2', m2, name, note.trim() || null))
+  }
+
+  const field = 'w-full h-7 px-2 rounded-md bg-white text-ui-fg text-[12px]/4 outline-none [box-shadow:#E2E2E2_0px_0px_0px_1px] focus:[box-shadow:#1A1A1A_0px_0px_0px_1.5px]'
+  return (
+    <div className="flex flex-col gap-1 pt-1">
+      <dt className="sr-only">Plot area (stated)</dt>
+      {tv && typeof tv.value === 'number' ? (
+        <dd className="flex items-center justify-between gap-2">
+          <span className="text-ui-fg">
+            {formatArea(tv.value)} stated · {tv.author}
+            {tv.note ? ` · ${tv.note}` : ''}
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void run(() => useApp.getState().removeTeamValue(report.id, 'team.plot_area_m2'))}
+            className="shrink-0 font-medium text-ui-fg-secondary text-[11px]/3.5 cursor-pointer hover:text-ui-fg disabled:cursor-wait"
+          >
+            Remove
+          </button>
+        </dd>
+      ) : !open ? (
+        <dd>
+          <button type="button" onClick={() => setOpen(true)} className="font-medium text-ui-fg-secondary text-[12px]/4 underline-offset-2 cursor-pointer hover:text-ui-fg hover:underline">
+            Add the plot area (listing, deed, Catastro)
+          </button>
+        </dd>
+      ) : (
+        <dd className="flex flex-col gap-1.5">
+          <label className="flex flex-col gap-0.5 text-[11px]/3.5">
+            Plot area in m²
+            <input value={area} onChange={(e) => setArea(e.currentTarget.value)} inputMode="decimal" placeholder="e.g. 1025" className={field} autoFocus />
+          </label>
+          <label className="flex flex-col gap-0.5 text-[11px]/3.5">
+            Your name
+            <input value={author} onChange={(e) => setAuthor(e.currentTarget.value)} maxLength={80} autoComplete="name" className={field} />
+          </label>
+          <label className="flex flex-col gap-0.5 text-[11px]/3.5">
+            Where from? <span className="sr-only">(optional)</span>
+            <input value={note} onChange={(e) => setNote(e.currentTarget.value)} maxLength={500} placeholder="Optional, e.g. the listing" className={field} />
+          </label>
+          <div className="flex gap-2">
+            <button type="button" disabled={busy} onClick={save} className="h-7 px-2.5 rounded-md bg-ui-fg font-medium text-white text-[12px]/4 cursor-pointer disabled:cursor-wait">
+              Save
+            </button>
+            <button type="button" onClick={() => setOpen(false)} className="h-7 px-2 rounded-md font-medium text-ui-fg-secondary text-[12px]/4 cursor-pointer hover:bg-ui-track">
+              Cancel
+            </button>
+          </div>
+        </dd>
+      )}
+      {error && (
+        <p role="alert" className="text-[#9B1C1C] text-[11px]/3.5">
+          {error}
+        </p>
+      )}
+      {report.area?.note && <p className="py-1 px-1.5 rounded-md bg-[#FDF1CF] text-[#7A5600] text-[11px]/3.5">{report.area.note}</p>}
     </div>
   )
 }
