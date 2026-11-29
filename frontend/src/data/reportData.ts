@@ -8,8 +8,11 @@ import {
   formatDrawnArea,
   formatLength,
   plotStats,
+  verdictLevelOf,
   verdictView,
   type CharacteristicId,
+  type LngLat,
+  type VerdictLevel,
   type ResultStatus,
 } from './analysis'
 
@@ -50,6 +53,17 @@ export interface ReportSectionData {
   note: string
   /** The team's criteria this section was judged by, in words ('' on older reports). */
   criteria: string
+  /** The verdict treated this characteristic as a deal-breaker. */
+  dealbreaker: boolean
+}
+
+/** One row of the sources annex: a distinct source behind the shown cards' ok measurements.
+ *  Only what the measurement carries; null stays an empty cell. */
+export interface SourceRow {
+  source: string | null
+  vintage: string | null
+  licence: string | null
+  url: string | null
 }
 
 export interface SlopeChart {
@@ -76,10 +90,17 @@ export interface ReportDocData {
   projectName: string
   plotName: string
   location: string
+  /** "41.61693° N, 0.60695° E": the centre of the drawn outline (WGS84), null without one. */
+  centre: string | null
   date: string
+  /** The report's own id (store), shown on the cover. */
+  reportId: string
   area: string
   perimeter: string
-  verdict: { title: string; summary: string; dot: string; tint: string }
+  /** The building type chosen in the configure step, null when none was set. */
+  buildingType: string | null
+  /** The backend's fixed label and counts; `level` picks the colour of its square. */
+  verdict: { title: string; summary: string; level: VerdictLevel | 'none' }
   /** The team's criteria behind the verdict; null on reports made before criteria existed. */
   criteria: { dealbreakers: string[]; changed: boolean } | null
   /** Shown under the verdict: Locatan did not answer for part of the run, and/or the drawn
@@ -92,7 +113,7 @@ export interface ReportDocData {
   intent: { houseType: string; floors: string; footprint: string } | null
   notes: string
   comments: { author: string; meta: string; body: string }[]
-  sources: string[]
+  sources: SourceRow[]
 }
 
 export const reportEdits = (r: Report): ReportEdits => ({ ...emptyEdits(), ...r.edits })
@@ -108,6 +129,10 @@ function datasetsOf(sourceLine: string): string | null {
     .map((part) => part.split(' · ')[0])
     .join('; ')
 }
+
+/** "41.61693° N, 0.60695° E" (WGS84, 5 decimals: about 1 m). */
+const formatCentre = ([lng, lat]: LngLat) =>
+  `${Math.abs(lat).toFixed(5)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lng).toFixed(5)}° ${lng >= 0 ? 'E' : 'W'}`
 
 /** Words like "estimate" / "to confirm" in a source mark a modelled or unconfirmed figure. */
 const isEstimate = (s: string) => /estimate|to confirm/i.test(s)
@@ -138,6 +163,7 @@ export function buildReportData(report: Report, project: Project | undefined, me
         id, title: c.title, status: 'unknown' as const, statusLabel: STATUS_STYLE.unknown.label, summary: 'No data', metric: 'No data', caption: 'not analysed',
         meaning: report.error ?? 'No result for this characteristic. Run the analysis again.', rows: [],
         source: c.source, sourceLine: 'none', estimate: false, note: edits.charNotes[id]?.trim() ?? '', criteria: '',
+        dealbreaker: !!report.dealbreakers?.includes(id),
       }
     }
     return {
@@ -156,6 +182,7 @@ export function buildReportData(report: Report, project: Project | undefined, me
       estimate: isEstimate(r.sourceLine) || r.rows.some(([, v]) => isEstimate(v)),
       note: edits.charNotes[id]?.trim() ?? '',
       criteria: r.criteria ?? '',
+      dealbreaker: !!report.dealbreakers?.includes(id),
     }
   })
 
@@ -182,18 +209,30 @@ export function buildReportData(report: Report, project: Project | undefined, me
       : null
 
   const v = verdictView(report.verdict, report.error)
-  // Only lines that name a dataset ("none. Municipal network maps are not open data" is not a source).
-  const sources = Array.from(new Set(sections.map((s) => s.sourceLine).filter((s) => datasetsOf(s) !== null)))
+  // One row per distinct source of the ok measurements behind the shown cards, in report order.
+  const sources = new Map<string, SourceRow>()
+  for (const id of visible) {
+    for (const m of report.results?.[id]?.measurements ?? []) {
+      if (m.status !== 'ok') continue
+      const row: SourceRow = { source: m.source || null, vintage: m.dataset_vintage || null, licence: m.licence || null, url: m.source_url || null }
+      if (!row.source && !row.url) continue
+      const key = JSON.stringify(row)
+      if (!sources.has(key)) sources.set(key, row)
+    }
+  }
 
   return {
     title: reportTitle(report),
     projectName: project?.name ?? '',
     plotName: report.plotName,
     location: project ? projectLocation(project) : '',
+    centre: stats ? formatCentre(stats.center) : null,
     date: pdfDate(report.startedAt),
+    reportId: report.id,
     area: areaText(report, stats?.area ?? null),
     perimeter: stats ? formatLength(stats.perimeter) : '—',
-    verdict: { title: v.title, summary: v.summary, dot: v.dot, tint: v.tint },
+    buildingType: houseType && houseType !== '—' ? houseType : null,
+    verdict: { title: v.title, summary: v.summary, level: verdictLevelOf(report.verdict) ?? 'none' },
     criteria: report.dealbreakers
       ? {
           dealbreakers: RESULTS_ORDER.filter((id) => report.dealbreakers!.includes(id) && report.queue.includes(id)).map((id) => charById(id).title),
@@ -209,7 +248,7 @@ export function buildReportData(report: Report, project: Project | undefined, me
     intent,
     notes: edits.notes.trim(),
     comments: commentsResolved ? [] : messages.map((m) => ({ author: m.author, meta: m.meta, body: m.body })),
-    sources,
+    sources: [...sources.values()],
   }
 }
 

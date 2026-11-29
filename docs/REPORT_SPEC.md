@@ -98,26 +98,65 @@ From the sample points and cited measurements only; a chart without data is not 
 
 ## The report document (PDF)
 
-Built in the browser (`frontend/src/data/reportData.ts`, `components/report/pdf.tsx`), A4:
+Built in the browser: `frontend/src/data/reportData.ts` (the data, only from what the report
+already holds), `components/report/pdf.tsx` (the document) and `components/report/strings.ts`
+(every fixed string, English, ready for translation). Card text (summary, metric, rows, meaning,
+criteria, source line) comes from the backend unchanged. The PDF adds no sentence about the
+plot: its own text is labels, captions, the glossary and the disclaimer.
 
-1. **Cover:** title, project and plot name, location, date, area ("1,025 m² stated · ≈ 3,800 m²
-   drawn"), perimeter.
-2. **Verdict** box with its summary, then the criteria note: the team's deal-breakers, whether
-   thresholds were changed, and "the team's own criteria, not planning or legal rules". A notice
-   when Locatan did not answer or the drawn and stated areas disagree.
-3. **Map snapshot** of the plot (taken when the report finished) and the team's **introduction**.
-4. **Summary table:** characteristic, result, status, source.
-5. **One section per characteristic:** metric, meaning, rows, source line, the team-criteria line,
-   the team's note.
-6. **Charts** the team kept on.
-7. **Building intent:** house type, floors, footprint.
-8. **Notes**, and the open comments on the plot.
-9. **Sources.** Footer on every page: "Preliminary desk assessment — not a substitute for a
-   topographic survey or geotechnical study." and the page number.
+**Look.** A sober technical document. A4 portrait, margins 22 mm top and bottom, 20 mm left and
+right, one column. IBM Plex Sans (Regular, Medium, SemiBold, Italic) for text and IBM Plex Mono for
+coordinates and the report ID, served from `frontend/public/fonts` (SIL Open Font License, file
+alongside) and embedded in the PDF. Body 9.5 pt, tables 8.5 pt, captions, header and footer
+7.5 pt, section headings 14 pt, subsections 10.5 pt, cover title 22 pt. Text #111111, secondary
+#555555, hairlines #CFCFCF at 0.5 pt, table header fill #F4F4F4 (the only fill). No pills, tinted
+boxes, rounded corners or badges. The only colour is a 5 pt square before a status word: Good
+#2E7D4F, Look at #B7791F, Red flag #B23A3A, No data / Not judged #8C8C8C. The verdict gets the
+same square (Meets all criteria green, with points to look at amber, Deal-breaker failed red, Not
+enough data / Not analysed grey). Every status stays readable in greyscale from its word. Charts
+are grey: 0.5 pt axes, axis titles with units, gridlines #E6E6E6, slope classes as a grey ramp.
+
+**Every page but the cover** has a header (report title left, "Preliminary site assessment"
+right, rule under it). **Every page** has a footer: "Preliminary desk assessment — not a
+substitute for a topographic survey or geotechnical study." left, "Page X of Y" right.
+
+**Cover** (its own page): "PRELIMINARY SITE ASSESSMENT", the title, project and plot name; a key-data
+table: location, centre of the drawn outline (WGS84, "computed from the outline drawn on the
+map"), area ("1,025 m² stated · ≈ 3,800 m² drawn"; the drawn area is never called plot area),
+perimeter of the drawn outline, elevation range of the sample points (only when the elevation
+chart is in the report, with its source), building type (when set), report date, report ID. Then
+the map snapshot (Figure 1, imagery credited), or "Map snapshot not available".
+
+**1 Summary:** the verdict (square, fixed label, its counts); the criteria note (the team's
+deal-breakers, whether thresholds were changed, "the team's own criteria, not planning or legal
+rules"); a "Note:" paragraph when Locatan did not answer or the drawn and stated areas disagree;
+the team's introduction; Table 1, results by characteristic (characteristic, result, status,
+source); **Points to check**, a numbered list of every shown Red flag, Look at and No data
+characteristic, in that order: "<title> (deal-breaker): <status>. <its summary>". Not judged is
+not listed. Left out when empty.
+
+**2, 3, … one section per shown characteristic**, in report order: heading and status; n.1 Result
+(the metric, its caption, the card's rows as a table); n.2 What it means; n.3 Criteria ("Team
+criteria, not a planning or legal rule"), left out when the card has no criteria sentence (older
+reports), and the following subsections numbered on; Source (the card's source line, plus
+"(estimate, check on site)" when the figures are modelled or unconfirmed); Team note when there
+is one. Figures sit in their section: slope classes in Terrain, the elevation chart in Elevation,
+the distances chart in the first of Electricity, Flood risk, Main road access shown.
+
+**After the sections:** Building intent (when set), Notes and the open comments on the plot.
+**Annex A. Sources:** one row per distinct source of the `ok` measurements behind the shown cards:
+source, vintage, licence, URL, only as the measurement carries them (a team value cites "Entered
+by <author>" and its date). **Annex B. Glossary:** Good, Look at, Red flag, No data, Not judged,
+deal-breaker, sample point, drawn outline, team value. **Annex C. Disclaimer:** the footer text,
+plus "It does not replace official planning information."
+
+Tables and figures are numbered in document order, table captions above, figure captions below
+(with the chart's own source). A table stays with its caption and a figure with its caption; a
+heading never ends a page alone; a long table breaks only between rows.
 
 In the viewer's Edit mode the team can change the title, introduction and notes, add a note under
-each characteristic, leave a characteristic out, and switch charts off. Analysis values are
-read-only.
+each characteristic, leave a characteristic out, and switch charts off. Edited text is set as
+normal body text. Analysis values are read-only.
 
 ## Team values
 

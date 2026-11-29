@@ -76,6 +76,7 @@ export interface Measurement {
   status: 'ok' | 'absent' | 'out_of_coverage' | 'failed' | 'licence_restricted'
   source: string | null
   source_url: string | null
+  licence: string | null
   dataset_vintage: string | null
   confidence: string | null
   notes: string | null
