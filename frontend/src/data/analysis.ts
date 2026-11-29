@@ -241,6 +241,10 @@ export function plotStats(vertices: LngLat[]) {
 export const formatArea = (m2: number) => `${Math.round(m2).toLocaleString('en-US')} m²`
 export const formatLength = (m: number) => `${Math.round(m).toLocaleString('en-US')} m`
 
+/** "41.4149° N, 2.1043° E": where the drawn plot is, without guessing a place name. */
+export const formatLngLat = ([lng, lat]: LngLat) =>
+  `${Math.abs(lat).toFixed(4)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lng).toFixed(4)}° ${lng >= 0 ? 'E' : 'W'}`
+
 /** A drawn outline is never the surveyed plot: rounded to 2 significant figures, with "≈". */
 export function formatDrawnArea(m2: number) {
   if (m2 <= 0) return '—'

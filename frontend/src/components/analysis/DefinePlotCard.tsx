@@ -1,5 +1,5 @@
 import { useApp } from '../../store'
-import { formatArea, formatLength, plotStats } from '../../data/analysis'
+import { formatArea, formatLength, formatLngLat, plotStats } from '../../data/analysis'
 import { FLOAT } from '../ui'
 import { CloseIcon, PlotOutlineIcon } from './icons'
 
@@ -37,8 +37,7 @@ export function DefinePlotCard() {
         <div className="flex gap-6">
           <Stat label="Area" value={stats ? formatArea(stats.area) : '—'} />
           <Stat label="Perimeter" value={stats ? formatLength(stats.perimeter) : '—'} />
-          {/* Mock: the demo area. A reverse geocoder would name the drawn plot's place. */}
-          <Stat label="Location" value="Vallvidrera" />
+          <Stat label="Location" value={stats ? formatLngLat(stats.center) : '—'} />
         </div>
       </div>
 

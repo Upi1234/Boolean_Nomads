@@ -266,23 +266,11 @@ export interface Project {
 
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
 
-const SAMPLE_MESSAGES: ThreadMessage[] = [
-  {
-    id: '1',
-    author: 'Jordi',
-    person: 'jordi',
-    meta: 'Technical · 2h',
-    body: 'Retaining wall needed here, ~25 m long. @Pere can you price it?',
-  },
-  {
-    id: '2',
-    author: 'Pere',
-    person: 'pere',
-    meta: 'Cost · 1h',
-    body: 'Approx. €18,000. Added to option B.',
-    attachment: { name: 'quote.pdf', size: '84 KB' },
-  },
-]
+/** Placeholder comments the first version seeded into every new browser. They were never
+ *  written by a user, so they are dropped from saved projects (they printed in the PDF). */
+const isSeedMessage = (m: ThreadMessage) =>
+  (m.author === 'Jordi' && m.body.startsWith('Retaining wall needed here')) ||
+  (m.author === 'Pere' && m.body.startsWith('Approx. €18,000'))
 
 function makeProject(name: string, init: Partial<Project> = {}): Project {
   const now = Date.now()
@@ -313,6 +301,7 @@ function normalize(p: Project): Project {
   // Intents saved before the house-type cards (house / extension / agricultural) start empty.
   if (analysis.intent && !INTENTS.some((i) => i.id === analysis.intent)) analysis.intent = null
   const left: LeftColumn = { open: p.left?.open ?? false, reportId: p.left?.reportId ?? null }
+  if (p.pins?.messages?.some(isSeedMessage)) p = { ...p, pins: { ...p.pins, messages: p.pins.messages.filter((m) => !isSeedMessage(m)) } }
   if (p.reports) return { ...p, analysis, plots: p.plots ?? [], left }
   const done = analysis.queue.length > 0 && analysis.resolved >= analysis.queue.length && analysis.vertices.length >= 3
   if (!done) return { ...p, analysis, plots: [], reports: [], left }
@@ -357,11 +346,9 @@ function nextPlotName(plots: SavedPlot[], location: string | null) {
 /** Latest report first. */
 export const byNewest = (a: Report, b: Report) => b.startedAt - a.startedAt
 
-/** First visit: one project on the demo plot, so the app opens as before. */
-const SEED = makeProject('Plot 08 · Vallvidrera', {
-  pins: { search: null, messages: SAMPLE_MESSAGES, commentOpen: true, resolved: false },
-  location: 'Vallvidrera',
-})
+/** First visit: one empty project where the map opens. No place name is assumed: the report
+ *  names the place the user searched, or the plot's own coordinates. */
+const SEED = makeProject('Untitled analysis')
 
 /** The live (flat) state that belongs to the active project; swapped on every tab switch. */
 function workspaceOf(p: Project) {
@@ -372,8 +359,8 @@ function workspaceOf(p: Project) {
     commentOpen: p.pins.commentOpen,
     resolved: p.pins.resolved,
     coverage: p.coverage,
-    // Projects saved before the Analyse tool was merged into Draw plot.
-    tool: (p.tool as string) === 'analyse' ? 'draw' : p.tool,
+    // Analyse was merged into Draw plot; Measure, Comment and Note are not built yet (rule 7).
+    tool: ((p.tool as string) === 'analyse' ? 'draw' : p.tool === 'draw' ? 'draw' : 'select') as ToolId,
     mapCenter: p.mapView.center,
     mapZoom: p.mapView.zoom,
     plots: p.plots,

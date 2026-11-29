@@ -5,15 +5,6 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { leftInsetOf, useApp } from '../store'
 import { mapHandle, prefersReducedMotion, setLeftInset } from '../lib/mapHandle'
-import {
-  SLOPE_COLORS,
-  plot,
-  plotAreaLabel,
-  plotLabelAnchor,
-  slopeZones,
-  bestZone,
-  bestZoneLabelAnchor,
-} from '../data/plot'
 import { CATALONIA, MAP_MAX_BOUNDS, MAP_MIN_ZOOM } from '../lib/regions'
 import { SOURCE_ATTRIBUTION, type SearchSource } from '../lib/geocode'
 import { useAnalysisMap } from '../lib/analysisMap'
@@ -69,12 +60,6 @@ const style: StyleSpecification = {
   ],
 }
 
-/** Demo-plot overlays, hidden while the analysis flow runs. */
-const DEMO_LAYERS = ['plot-line'] as const
-/** Placeholder geometry with invented values (data/plot.ts): never shown, real layers come from
- *  each report's results (lib/analysisMap.ts). */
-const PLACEHOLDER_LAYERS = ['slope-fill', 'best-zone-line'] as const
-
 /** The Catalonia outline shows only when zoomed out, to show where analysis is available. */
 const BOUNDARY_MAX_ZOOM = 9
 
@@ -93,18 +78,9 @@ function disableRotation(map: maplibregl.Map) {
   map.keyboard.disableRotation()
 }
 
-function labelEl(text: string, className: string) {
-  const el = document.createElement('div')
-  el.className = `pointer-events-none whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px]/4 font-semibold shadow-sm ${className}`
-  el.textContent = text
-  return el
-}
-
-/** Returns the demo plot's HTML labels, so the analysis flow can hide them. */
-function addOverlays(map: maplibregl.Map): { plotLabel: maplibregl.Marker; zoneLabel: maplibregl.Marker } {
-  map.addSource('slope', { type: 'geojson', data: slopeZones })
-  map.addSource('best-zone', { type: 'geojson', data: bestZone })
-  map.addSource('plot', { type: 'geojson', data: plot })
+/** Overlays that are not analysis results: the Catalonia outline (where analysis is available).
+ *  Plots and result layers come from the analysis flow (lib/analysisMap.ts). */
+function addOverlays(map: maplibregl.Map) {
   map.addSource('catalonia', {
     type: 'geojson',
     data: CATALONIA,
@@ -119,47 +95,6 @@ function addOverlays(map: maplibregl.Map): { plotLabel: maplibregl.Marker; zoneL
     layout: { 'line-join': 'round' },
     paint: { 'line-color': '#2F6BFF', 'line-width': 1.5, 'line-opacity': 0.85, 'line-dasharray': [3, 2] },
   })
-
-  map.addLayer({
-    id: 'slope-fill',
-    type: 'fill',
-    source: 'slope',
-    paint: {
-      'fill-color': [
-        'match',
-        ['get', 'cls'],
-        'flat', SLOPE_COLORS.flat,
-        'gentle', SLOPE_COLORS.gentle,
-        'steep', SLOPE_COLORS.steep,
-        'very-steep', SLOPE_COLORS['very-steep'],
-        '#999999',
-      ],
-      'fill-opacity': 0.7,
-    },
-  })
-  map.addLayer({
-    id: 'best-zone-line',
-    type: 'line',
-    source: 'best-zone',
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#FFFFFF', 'line-width': 2, 'line-dasharray': [2, 2] },
-  })
-  map.addLayer({
-    id: 'plot-line',
-    type: 'line',
-    source: 'plot',
-    layout: { 'line-join': 'round' },
-    paint: { 'line-color': '#2F6BFF', 'line-width': 2.5 },
-  })
-
-  // HTML labels (no glyph server / API key needed).
-  const plotLabel = new maplibregl.Marker({ element: labelEl(plotAreaLabel, 'bg-[#2F6BFF] text-white'), anchor: 'bottom', offset: [0, -6] })
-    .setLngLat(plotLabelAnchor)
-    .addTo(map)
-  const zoneLabel = new maplibregl.Marker({ element: labelEl('Flattest area', 'bg-white/90 text-[#1F2328]'), anchor: 'center' })
-    .setLngLat(bestZoneLabelAnchor)
-    .addTo(map)
-  return { plotLabel, zoneLabel }
 }
 
 /* ---------- MapView ---------- */
@@ -169,17 +104,12 @@ export function MapView() {
   const mapRef = useRef<maplibregl.Map | null>(null)
   const [map, setMap] = useState<maplibregl.Map | null>(null)
   const [ready, setReady] = useState(false)
-  const plotLabelRef = useRef<maplibregl.Marker | null>(null)
-  const zoneLabelRef = useRef<maplibregl.Marker | null>(null)
 
   const view = useApp((s) => s.view)
   const leftInset = useApp(leftInsetOf)
-  const coverage = useApp((s) => s.coverage)
   const searchSources = useApp((s) => s.searchSources)
   const restoreView = useApp((s) => s.restoreView)
   const activeTabId = useApp((s) => s.activeTabId)
-  // While the analysis flow runs, the demo plot's overlays give way to the drawn plot.
-  const analysing = useApp((s) => s.analysis.stage !== null && s.analysis.stage !== 'start')
 
   useAnalysisMap(map, ready)
 
@@ -216,9 +146,7 @@ export function MapView() {
     m.on('moveend', () => useApp.getState().setMapCenter(m.getCenter().toArray()))
 
     m.on('load', () => {
-      const labels = addOverlays(m)
-      plotLabelRef.current = labels.plotLabel
-      zoneLabelRef.current = labels.zoneLabel
+      addOverlays(m)
       setReady(true)
     })
 
@@ -226,8 +154,6 @@ export function MapView() {
       m.remove()
       mapRef.current = null
       mapHandle.current = null
-      plotLabelRef.current = null
-      zoneLabelRef.current = null
       setMap(null)
       setReady(false)
     }
@@ -277,7 +203,7 @@ export function MapView() {
     }
   }, [map, searchResult])
 
-  // Layer visibility (basemap, labels, demo overlays). Analysis result layers are
+  // Layer visibility (basemap and labels). Analysis result layers are
   // shown from the results panel instead (lib/analysisMap.ts).
   useEffect(() => {
     if (!map || !ready) return
@@ -288,12 +214,7 @@ export function MapView() {
     const labels = vis(view === 'satellite')
     map.setLayoutProperty('labels-streets', 'visibility', labels)
     map.setLayoutProperty('labels-places', 'visibility', labels)
-    // Demo overlays exist only inside Catalonia; elsewhere they stay hidden.
-    for (const id of DEMO_LAYERS) map.setLayoutProperty(id, 'visibility', vis(!analysing && coverage === 'full'))
-    for (const id of PLACEHOLDER_LAYERS) map.setLayoutProperty(id, 'visibility', 'none')
-    plotLabelRef.current?.getElement().classList.toggle('hidden', analysing)
-    zoneLabelRef.current?.getElement().classList.add('hidden')
-  }, [map, ready, view, coverage, analysing])
+  }, [map, ready, view])
 
   // The map stays full width under the left column; the column's width is the map's left
   // padding, eased with the column's slide (no canvas resize, so nothing jumps). Declared after

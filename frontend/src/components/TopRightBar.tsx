@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { bbox } from '@turf/turf'
 import { ME, useApp } from '../store'
-import { plotById } from '../data/plots'
 import { mapHandle, START_ZOOM } from '../lib/mapHandle'
 import { CATALONIA_BBOX } from '../lib/regions'
 import { PEOPLE } from './Avatar'
@@ -42,8 +41,8 @@ export function TopRightBar() {
     fn()
     closeZoom()
   }
-  // The project's own plot, else the demo plot selected in the left panel.
-  const plotBounds = projectPlot ? (bbox(projectPlot) as BBox) : plotById(useApp.getState().selectedPlot)?.bounds
+  // The project's own plot ("Zoom to plot" is offered only when there is one).
+  const plotBounds = projectPlot ? (bbox(projectPlot) as BBox) : undefined
 
   // Map scale relative to the opening view: 100% at START_ZOOM, halves per zoom level out.
   // Below 1% (regional views) keep one significant digit rather than showing "0%".

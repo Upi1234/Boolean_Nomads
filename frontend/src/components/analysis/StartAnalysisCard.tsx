@@ -96,8 +96,8 @@ function Card({ closing }: { closing: boolean }) {
       {/* -10px: the chips row overhangs the illustration by 10px in Paper. */}
       <div className="flex flex-col -mt-2.5 p-4 gap-3.5">
         <p className="text-ui-fg-secondary text-xs/4.5">
-          Draw your plot to check if you can build on it: slope, flood risk, utilities, access and planning, with official
-          sources.
+          Draw your plot and check it against your own criteria: slope, flood risk, utilities, access and protected areas,
+          with official sources.
         </p>
 
         <button

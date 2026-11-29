@@ -2,7 +2,7 @@ import { useApp } from '../../store'
 import { charById, type Result, type ResultStatus } from '../../data/analysis'
 import { STATUS_STYLE } from '../../data/reportData'
 import { FLOAT } from '../ui'
-import { BubbleIcon, CharIcon, CloseIcon, InfoIcon, StarIcon } from './icons'
+import { CharIcon, CloseIcon, InfoIcon, StarIcon } from './icons'
 
 function StatusBadge({ status }: { status: ResultStatus }) {
   const b = STATUS_STYLE[status]
@@ -19,7 +19,7 @@ export function DetailPanel() {
   const layerVisible = useApp((s) => s.analysis.layerVisible)
   const starred = useApp((s) => (id ? s.analysis.starred.includes(id) : false))
   const result = useApp((s) => (id ? s.reports.find((x) => x.id === s.analysis.reportId)?.results?.[id] : undefined))
-  const { selectResult, toggleResultLayer, toggleStar, setTool } = useApp.getState()
+  const { selectResult, toggleResultLayer, toggleStar } = useApp.getState()
   if (!id) return null
   const c = charById(id)
   // No result (run failed, or a report from before real data): say so, never show a figure.
@@ -85,24 +85,17 @@ export function DetailPanel() {
           <div className="text-ui-fg-muted text-[11px]/3.5">{r.sourceLine}</div>
         </div>
 
-        <div className="flex gap-2">
+        {/* "Comment on this" comes back with comments on the map (PLAN.md, Next). */}
+        {r.layer && (
           <button
-            type="button"
-            onClick={() => setTool('comment')}
-            className="h-9 flex items-center justify-center grow basis-0 rounded-lg gap-1.5 bg-ui-fg font-medium text-white text-xs/4 cursor-pointer"
-          >
-            <BubbleIcon />
-            Comment on this
-          </button>
-          {r.layer && <button
             type="button"
             aria-pressed={layerVisible}
             onClick={toggleResultLayer}
-            className="h-9 flex items-center px-3.5 rounded-lg [box-shadow:#0000001F_0px_0px_0px_0.5px,#00000014_0px_1px_2px] bg-white font-medium text-black text-xs/4 cursor-pointer"
+            className="h-9 flex items-center justify-center shrink-0 rounded-lg [box-shadow:#0000001F_0px_0px_0px_0.5px,#00000014_0px_1px_2px] bg-white font-medium text-black text-xs/4 cursor-pointer"
           >
-            {layerVisible ? 'Hide layer' : 'Show layer'}
-          </button>}
-        </div>
+            {layerVisible ? 'Hide layer on the map' : 'Show layer on the map'}
+          </button>
+        )}
       </div>
     </section>
   )

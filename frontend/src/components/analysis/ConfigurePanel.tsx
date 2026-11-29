@@ -16,6 +16,7 @@ import {
   estimateSeconds,
   formatArea,
   formatLength,
+  formatLngLat,
   plotStats,
   type Characteristic,
   type CharacteristicId,
@@ -549,7 +550,7 @@ function ReviewStep({ defaults }: { defaults: CriteriaDefaults | null }) {
       <Summary title="Plot" step="plot">
         <Row label="Area" value={stats ? formatArea(stats.area) : '—'} />
         <Row label="Perimeter" value={stats ? formatLength(stats.perimeter) : '—'} />
-        <Row label="Location" value="Vallvidrera" last />
+        <Row label="Location" value={stats ? formatLngLat(stats.center) : '—'} last />
       </Summary>
 
       <Summary title="What to analyse" step="what">
@@ -689,7 +690,7 @@ function PlotStep() {
               ['Area', stats ? formatArea(stats.area) : '—'],
               ['Perimeter', stats ? formatLength(stats.perimeter) : '—'],
               ['Corners', String(vertices.length)],
-              ['Location', 'Vallvidrera'],
+              ['Location', stats ? formatLngLat(stats.center) : '—'],
             ] as const
           ).map(([label, value]) => (
             <div key={label} className="flex flex-col gap-0.5">
