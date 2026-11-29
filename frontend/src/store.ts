@@ -515,6 +515,9 @@ interface AppState {
   deleteReport: (id: string) => void
   /** Runs the analysis again on a saved plot (asks before replacing its report). */
   rerunPlot: (plotId: string) => void
+  /** Opens the configure panel for a saved plot, prefilled with its last run (characteristics,
+   *  building type, criteria; its team answers go with the next run), at the Criteria step. */
+  editPlot: (plotId: string) => void
   /** Selects a saved plot, shows its latest report on the map and flies to it. */
   selectSavedPlot: (id: string) => void
   zoomToPlot: (id: string) => void
@@ -801,6 +804,32 @@ export const useApp = create<AppState>()(
             },
           }))
           get().generateReport()
+        },
+
+        editPlot: (plotId) => {
+          const s = get()
+          const plot = s.plots.find((p) => p.id === plotId)
+          if (!plot || s.analysis.stage === 'generating') return
+          const last = s.reports.find((r) => r.plotId === plotId)
+          set((s2) => ({
+            viewer: null,
+            tool: 'draw',
+            selectedPlot: plotId,
+            analysis: {
+              ...s2.analysis,
+              stage: 'configure',
+              configStep: 'criteria',
+              vertices: plot.vertices,
+              closed: true,
+              plotId,
+              reportId: last?.id ?? null,
+              selected: last?.queue ?? DEFAULT_SELECTED,
+              selectedResultId: null,
+              layerVisible: false,
+              overview: false,
+              ...(last?.intent ?? {}),
+            },
+          }))
         },
 
         selectSavedPlot: (id) => {

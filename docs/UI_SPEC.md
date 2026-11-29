@@ -63,7 +63,8 @@ Project header, then two collapsible sections:
   Clicking a card shows that report on the map, opens the detail panel and its map layer; again
   closes it. When Locatan did not answer, an amber note says so above the cards.
 - **Plots:** name (rename inline), drawn area "≈ 1,200 m²". Empty: "Draw a plot with Draw plot (P)
-  in the toolbar". Menu: Rename, Zoom to, Re-run
+  in the toolbar". Menu: Rename, Zoom to, Change settings and re-run (the configure panel at the
+  Criteria step, prefilled with the plot's last run), Re-run
   analysis, Delete.
 
 ## Bottom toolbar

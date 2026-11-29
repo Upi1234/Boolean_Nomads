@@ -248,7 +248,7 @@ function PlotRow({ plot }: { plot: SavedPlot }) {
     const p = s.projects[s.activeTabId]
     return p ? projectLocation(p) : ''
   })
-  const { selectSavedPlot, zoomToPlot, renamePlot, deletePlot, rerunPlot } = useApp.getState()
+  const { selectSavedPlot, zoomToPlot, renamePlot, deletePlot, rerunPlot, editPlot } = useApp.getState()
   const [expanded, setExpanded] = useState(false)
   const [renameTick, setRenameTick] = useState(0)
   const menu = useRowMenu()
@@ -256,7 +256,12 @@ function PlotRow({ plot }: { plot: SavedPlot }) {
   const items: MenuItem[] = [
     { label: 'Rename', onSelect: () => setRenameTick((t) => t + 1) },
     { label: 'Zoom to', onSelect: () => zoomToPlot(plot.id) },
-    ...(generating ? [] : [{ label: 'Re-run analysis', onSelect: () => rerunPlot(plot.id) }]),
+    ...(generating
+      ? []
+      : [
+          { label: 'Change settings and re-run', onSelect: () => editPlot(plot.id) },
+          { label: 'Re-run analysis', onSelect: () => rerunPlot(plot.id) },
+        ]),
     {
       label: 'Delete',
       onSelect: () => {

@@ -136,8 +136,8 @@ Every step below was checked on it, also offline with `DEMO_MODE=1`.
 5. **The team closes the gap.** In Water & sewer she signs with her name, notes "Phone call with
    the town hall", and answers water and sewer "At the plot". The card turns Good, marked
    "entered by Marta", and the verdict turns "Meets all criteria".
-6. **Their own criteria.** She makes Electricity a deal-breaker with a red flag above 900 m and
-   re-runs: the substation is about 950 m away, so the verdict turns "Deal-breaker failed". The
+6. **Their own criteria.** From the plot's ⋯ menu, "Change settings and re-run": she makes
+   Electricity a deal-breaker with a red flag above 900 m and generates again: the substation is about 950 m away, so the verdict turns "Deal-breaker failed". The
    team's answers are kept. Line: "The team decides what a good plot is, not us, and not the law."
 7. **Hand-over.** She opens the report, adds an introduction and downloads the PDF: verdict, the
    team's deal-breakers, every section with its source and criteria, charts.
