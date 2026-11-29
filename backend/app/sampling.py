@@ -10,7 +10,6 @@ import math
 from dataclasses import dataclass
 
 from shapely.geometry import Point, Polygon, shape
-from shapely.validation import explain_validity
 
 M_PER_DEG_LAT = 111_320.0
 TARGET_POINTS = 16
@@ -54,7 +53,7 @@ def parse_polygon(geojson: dict) -> Polygon:
     if poly.is_empty or len(poly.exterior.coords) < 4:
         raise PolygonError("The plot needs at least three corners.")
     if not poly.is_valid:
-        raise PolygonError(f"The plot outline crosses itself ({explain_validity(poly)}).")
+        raise PolygonError("The plot outline crosses itself. Redraw it so that no two sides cross.")
     for x, y in poly.exterior.coords:
         if not (-180 <= x <= 180 and -90 <= y <= 90):
             raise PolygonError("Coordinates must be longitude, latitude in degrees.")
