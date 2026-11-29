@@ -22,7 +22,8 @@ Field keys: `docs/locatan-fields.md`.
   PDF, loaded only when a report is opened). Hash routes, no router library. No UI kit.
 - **No LLM.** Every sentence the app shows is template text written by code from measurements.
   Do not add an LLM or any other AI service without the user asking for it in chat.
-- **Deploy:** one Docker image (`Dockerfile`). FastAPI serves the API and the built frontend (`frontend/dist`).
+- **Demo:** runs locally on the laptop; nothing is hosted. FastAPI serves the API and the built
+  frontend (`frontend/dist`). A `Dockerfile` packages both in one image, optional.
 
 ## Layout
 

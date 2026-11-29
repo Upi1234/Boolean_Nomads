@@ -35,6 +35,12 @@ Rule until the freeze: only fix what breaks the demo path (DESIGN.md section 6).
   gone from the map.
 - Demo fixtures re-exported: the Vallvidrera plot runs fully offline with `DEMO_MODE=1`.
 - A self-crossing outline gets a plain message. README added.
+- UI audit (29 Nov): the PDF summary cites the datasets really used; a failed re-run keeps the
+  earlier report and says so; star, help, "Reset choices", the app menu and the avatar removed;
+  no text asks users to enter values; "Not judged" badge for land cover; one rounded drawn-area
+  figure; clearer hints, errors and coverage banner; "Locating…" in search; metric scale bar
+  instead of a zoom percentage; the PDF flows without a near-blank page 2; "town hall" and "river
+  basin authority" instead of Catalan-only names; fixed-height configure panel.
 
 ## Open issues
 
@@ -48,17 +54,18 @@ Rule until the freeze: only fix what breaks the demo path (DESIGN.md section 6).
 
 ## Before the freeze (in this order)
 
-1. Run the demo path from DESIGN.md twice: live, and with `DEMO_MODE=1`.
-2. Build the Docker image, deploy (see Hosting), run the demo path on the public URL, and add the
-   URL and a screenshot to the README.
+1. The UI fixes from the audit (Tier 1 first).
+2. Run the demo path from DESIGN.md twice on the demo laptop (see "Running the demo"): with live
+   Locatan, and with `DEMO_MODE=1` and the wifi off.
+3. Add a screenshot to the README.
 
 ## Pitch (08:00 to 11:00)
 
 - 08:00 read the announced format. 08:00 to 09:00 fix only bugs on the demo path. **09:00 code freeze.**
 - Slides: problem, who pays, demo, how the verdict works (the team's criteria, code not AI, no
   data is never a pass), business model, what is unverified and next.
-- Rehearse the demo twice with a timer. Wake the hosted app 10 minutes before presenting. Keep the
-  local `DEMO_MODE=1` copy open in a second tab.
+- Rehearse the demo twice with a timer. 10 minutes before presenting, start the app and run the
+  demo plot once, so its answers are cached and the run on stage is quick.
 
 ## Next (after the hackathon)
 
@@ -71,13 +78,19 @@ Rule until the freeze: only fix what breaks the demo path (DESIGN.md section 6).
 5. The full 13-section site report (`docs/REPORT_SPEC.md`, "Next").
 6. Won't, even then: 3D, legal buildability, LLM-written text.
 
-## Hosting
+## Running the demo
 
-- **Primary: Render, free web service, Docker.** Connect the GitHub repo, set `LOCATAN_API_KEY`
-  and `DEMO_MODE`, deploy. It sleeps after 15 minutes idle (first load can take up to a minute) and
-  its disk is wiped on restart: the Locatan cache starts empty, so use `DEMO_MODE=1` for the
-  rehearsed plot if the live API is slow.
-- **Fallback: laptop + tunnel.** `uvicorn` locally and `cloudflared tunnel --url http://localhost:8000`.
+The demo runs locally on the laptop; nothing is hosted.
+
+- **One process:** `cd frontend && npm run build`, then `cd backend && uvicorn app.main:app --port 8000`
+  and open http://localhost:8000 (FastAPI serves the built app). Rebuild after any frontend change:
+  a stale `frontend/dist` is served as it is.
+- **Or the dev servers:** uvicorn on :8000 and `npm run dev`, open http://localhost:5173.
+- **No wifi, or Locatan slow:** set `DEMO_MODE=1` in `backend/.env` and restart uvicorn. The
+  Vallvidrera demo plot answers from `backend/fixtures/` with no network.
+- **One browser tab only.** Projects are saved in the browser, and two tabs overwrite each other.
+  For a clean Dashboard, use a fresh browser profile (or clear the site's data) and prepare only
+  the demo project.
 
 ## Git, for two people
 

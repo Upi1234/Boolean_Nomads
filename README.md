@@ -14,7 +14,7 @@ Built in one weekend at HackEPS 2026 for the Locatan track ("Build a real busine
 
 1. **Draw the plot** anywhere on the map (satellite or street view, address search).
 2. **Configure the analysis:** pick from 8 characteristics (terrain & slope, elevation, flood
-   risk, electricity supply, water & sewer, road access, land cover, protected areas), the
+   risk, electricity supply, water & sewer, main road access, land cover, protected areas), the
    building type (single-family, semi-detached, small block), and the team's **own criteria**:
    the thresholds for good / look at / red flag, and which results are deal-breakers.
 3. **Get the result:** one card per characteristic (Good, Look at, Red flag, or No data), a
@@ -70,7 +70,10 @@ npm run dev                                       # http://localhost:5173
 Without a key, set `DEMO_MODE=1` in `backend/.env`: the plot the app opens on (Vallvidrera,
 Barcelona) and a few others are answered from `backend/fixtures/`.
 
-One image, API and app together:
+Or as one process: `cd frontend && npm run build`, then start uvicorn as above and open
+http://localhost:8000 (FastAPI serves the built app).
+
+Optional, the same in one Docker image:
 
 ```bash
 docker build -t smart-valley .

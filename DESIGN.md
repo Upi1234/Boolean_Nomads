@@ -1,7 +1,7 @@
 # Smart Valley — Design
 
 Team: Artem, Hugo | Hackathon: HackEPS 2026 | Track / sponsor: Locatan, "Build a real business with Locatan" (€500)
-Deadline: Sun 29 Nov 2026, 11:00 | Submission: GitHub repo, description, live demo, presentation (exact format announced 3 h before the end)
+Deadline: Sun 29 Nov 2026, 11:00 | Submission: GitHub repo, description, demo, presentation (exact format announced 3 h before the end). We demo locally on our laptop.
 Judging: no written criteria. Locatan mentor (at the event): they want something really thought through, a complete product, and a wow effect; complexity matters little. Team's reading: attractiveness to investors is the main thing.
 
 Markers: [UNVERIFIED] = not confirmed by a real person or a real API call. [ASSUMPTION] = our guess.
@@ -9,7 +9,7 @@ Markers: [UNVERIFIED] = not confirmed by a real person or a real API call. [ASSU
 
 ## 1. The idea in one paragraph
 
-Smart Valley is a workspace where a team (architect, client, engineer) evaluates a piece of land. A user draws a plot on a 2D map, picks what to analyse (terrain, elevation, flood, electricity, water and sewer, road access, land cover, protected areas), the building type, and the team's own criteria: what counts as good, what to look at, what is a red flag, and which results are deal-breakers. In under a minute each characteristic comes back as a card with a clear status, a plain-language meaning and its source, and the plot gets a verdict such as "Deal-breaker failed · deal-breaker: Flood risk". The result opens as a report the team can annotate and download as a PDF for the client. Every figure shows where it came from, taken from the Locatan API. Whatever Locatan cannot cover (planning class, water and sewer connection, site visit) is shown as an open item, never guessed: gaps are expected, and filling them is the team's work.
+Smart Valley is a workspace where a team (architect, client, engineer) evaluates a piece of land. A user draws a plot on a 2D map, picks what to analyse (terrain, elevation, flood, electricity, water and sewer, main road access, land cover, protected areas), the building type, and the team's own criteria: what counts as good, what to look at, what is a red flag, and which results are deal-breakers. In under a minute each characteristic comes back as a card with a clear status, a plain-language meaning and its source, and the plot gets a verdict such as "Deal-breaker failed · deal-breaker: Flood risk". The result opens as a report the team can annotate and download as a PDF for the client. Every figure shows where it came from, taken from the Locatan API. Whatever Locatan cannot cover (planning class, water and sewer connection, site visit) is shown as an open item, never guessed: gaps are expected, and filling them is the team's work.
 
 ## 2. Challenge
 
@@ -112,7 +112,7 @@ The app never claims that building is legally allowed. Locatan's parcel and perm
 | Criteria and verdict — **built** | Planning and legal / site visit boxes — **next** |
 | Sources on every figure — **built** | |
 | Report and PDF export — **built** | |
-| Rehearsed demo plot with cached fallback — **cache built, demo plot to confirm** | |
+| Rehearsed demo plot with offline fallback — **built** (Vallvidrera plot in the fixtures) | |
 | **Could** | **Won't (this hackathon)** |
 | Comments and notes on the map, sign-offs | Real-time editing, live cursors, permissions |
 | Measure tools (distance, area, elevation profile) | 3D view and building models |
