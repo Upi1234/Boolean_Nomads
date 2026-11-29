@@ -136,6 +136,52 @@ export interface TeamCriteria {
 
 export const emptyCriteria = (): TeamCriteria => ({ thresholds: {}, dealbreakers: null })
 
+/* ---------- The team's answers per card (backend fields.TEAM_FIELDS; the cards read them) ---------- */
+
+export interface TeamInput {
+  key: string
+  label: string
+  /** Stored value -> words. Values are fixed by the backend (fields.TEAM_FIELDS). */
+  choices: { value: string; label: string }[]
+}
+
+const CONNECTION = [
+  { value: 'at_the_plot', label: 'At the plot' },
+  { value: 'nearby', label: 'Nearby' },
+  { value: 'none', label: 'None' },
+]
+
+/** What the team can answer on each card that needs it (data Locatan does not have). */
+export const TEAM_INPUTS: Partial<Record<CharacteristicId, TeamInput[]>> = {
+  water: [
+    { key: 'team.water_connection', label: 'Water main', choices: CONNECTION },
+    { key: 'team.sewer_connection', label: 'Sewer', choices: CONNECTION },
+  ],
+  road: [
+    {
+      key: 'team.road_access',
+      label: 'Access to the plot',
+      choices: [
+        { value: 'paved', label: 'Paved road' },
+        { value: 'unpaved', label: 'Unpaved track' },
+        { value: 'none', label: 'No road' },
+      ],
+    },
+  ],
+  land: [
+    {
+      key: 'team.planning_class',
+      label: 'Planning class',
+      choices: [
+        { value: 'urban', label: 'Urban' },
+        { value: 'developable', label: 'Developable' },
+        { value: 'rural', label: 'Rural' },
+        { value: 'other', label: 'Other' },
+      ],
+    },
+  ],
+}
+
 /** "12%", "2,000 m". */
 export const fmtCriterion = (v: number, unit: string) => (unit === '%' ? `${v.toLocaleString('en-US')}%` : `${v.toLocaleString('en-US')} ${unit}`)
 

@@ -30,7 +30,14 @@ export interface AnalysisResult {
   error: string | null
 }
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  /** HTTP status, when the backend answered. */
+  status?: number
+  constructor(message: string, status?: number) {
+    super(message)
+    this.status = status
+  }
+}
 
 /** The backend did not answer (stopped, restarting, or a proxy in between): said for users, not developers. */
 const UNREACHABLE = "Couldn't reach the analysis server. Try again in a minute (Re-run analysis on the plot)."
@@ -54,7 +61,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     // The backend explains its own errors (e.g. Locatan not answering); a bare 502–504 is the dev
     // proxy or a gateway saying the backend is down.
     if (!detail && res.status >= 502 && res.status <= 504) detail = UNREACHABLE
-    throw new ApiError(detail ?? `The analysis server answered ${res.status} ${res.statusText}`)
+    throw new ApiError(detail ?? `The analysis server answered ${res.status} ${res.statusText}`, res.status)
   }
   return res.json() as Promise<T>
 }
@@ -86,6 +93,7 @@ export async function analysePlot(
   ids: CharacteristicId[],
   intent: IntentId | null,
   criteria: TeamCriteria | null,
+  teamValues: Record<string, ApiTeamValue> | null = null,
 ): Promise<AnalysisResult> {
   const project = await call<{ id: string }>('/projects', { method: 'POST', body: JSON.stringify({ name, vertices }) })
   const pid = encodeURIComponent(project.id)
@@ -95,9 +103,77 @@ export async function analysePlot(
       body: JSON.stringify({ intent: intentFor(intent), thresholds: criteria.thresholds, dealbreakers: criteria.dealbreakers }),
     })
   }
+  // Each run is a new backend project: the team's answers from the previous run go with it.
+  for (const tv of Object.values(teamValues ?? {})) {
+    await call(`/projects/${pid}/values/${encodeURIComponent(tv.key)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ value: tv.value, unit: tv.unit, author: tv.author, note: tv.note }),
+    })
+  }
   const out = await call<Omit<AnalysisResult, 'projectId'>>(`/projects/${pid}/results`, {
     method: 'POST',
     body: JSON.stringify({ ids, intent: intentFor(intent) }),
   })
   return { ...out, charts: out.charts ?? null, projectId: project.id }
+}
+
+/* ---------- The team's answers (backend PUT / DELETE /api/projects/{id}/values/{key}) ---------- */
+
+/** A value typed in by someone using the project (backend models.TeamValue). Cited as theirs. */
+export interface ApiTeamValue {
+  key: string
+  value: unknown
+  unit: string | null
+  author: string
+  note: string | null
+  entered_at: string
+}
+
+/** The backend project those routes answer with: cards, verdict and charts re-run on the stored
+ *  data (no Locatan call). Project fields are snake_case; the results inside are camelCase. */
+interface ApiProject {
+  results: Results
+  results_verdict: ApiVerdict | null
+  dealbreakers: CharacteristicId[]
+  area: ApiArea | null
+  charts: ApiCharts | null
+  team_values: Record<string, ApiTeamValue>
+}
+
+/** What a report takes from the backend after the team changed an answer. */
+export interface TeamUpdate {
+  results: Results
+  verdict: ApiVerdict | undefined
+  dealbreakers: CharacteristicId[]
+  area: ApiArea | null
+  charts: ApiCharts | null
+  teamValues: Record<string, ApiTeamValue>
+}
+
+const toUpdate = (p: ApiProject): TeamUpdate => ({
+  results: p.results,
+  verdict: p.results_verdict ?? undefined,
+  dealbreakers: p.dealbreakers,
+  area: p.area,
+  charts: p.charts ?? null,
+  teamValues: p.team_values ?? {},
+})
+
+/** The report's backend project is gone (server data reset): say what to do, in the user's words. */
+async function onProject(backendId: string, path: string, init: RequestInit): Promise<TeamUpdate> {
+  try {
+    return toUpdate(await call<ApiProject>(`/projects/${encodeURIComponent(backendId)}${path}`, init))
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404)
+      throw new ApiError("This report's data is no longer on the analysis server. Re-run the analysis on the plot, then add the answer again.", 404)
+    throw e
+  }
+}
+
+export function saveTeamValue(backendId: string, key: string, value: unknown, author: string, note: string | null) {
+  return onProject(backendId, `/values/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify({ value, author, note }) })
+}
+
+export function deleteTeamValue(backendId: string, key: string) {
+  return onProject(backendId, `/values/${encodeURIComponent(key)}`, { method: 'DELETE' })
 }

@@ -121,8 +121,10 @@ never written over the Locatan data. When the cards run, a team value becomes a 
 `provider: "team"`, `status: "ok"`, `source: "Entered by <author>"`, `dataset_vintage: <entered_at
 date>`, `confidence: null`, `notes: <note>`, and `replaces` set to the Locatan Measurement it stands
 in for (null if there was none). Removing the team value brings the Locatan value back. Fields
-Locatan never returns use keys prefixed `team.` (list in `docs/REPORT_SPEC.md`). The backend and
-its routes do this today; no screen uses it yet (PLAN.md, Next).
+Locatan never returns use keys prefixed `team.` (list in `docs/REPORT_SPEC.md`). The UI offers
+the card fields (water and sewer, access to the plot, planning class) in the detail panel; a
+report keeps its team values and sends them to the next run of the plot (each run is a new
+backend project).
 
 **The criteria are the team's own.** Every threshold lives in `criteria.THRESHOLDS`, with its
 default per building type; no threshold constant anywhere else. A project stores only what the

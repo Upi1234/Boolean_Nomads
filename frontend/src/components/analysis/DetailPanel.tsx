@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { useApp } from '../../store'
-import { charById, type CharacteristicId, type Result, type ResultStatus } from '../../data/analysis'
+import { TEAM_INPUTS, charById, type CharacteristicId, type Result, type ResultStatus } from '../../data/analysis'
 import { statusStyleOf } from '../../data/reportData'
 import { FLOAT } from '../ui'
 import { CharIcon, CloseIcon, InfoIcon } from './icons'
@@ -13,10 +14,146 @@ function StatusBadge({ id, result }: { id: CharacteristicId; result: { status: R
   )
 }
 
+/** Answers are signed: the name is remembered on this browser (there are no accounts). */
+const AUTHOR_KEY = 'smart-valley.author'
+
+const enteredOn = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+
+/**
+ * The team's answers for what Locatan does not have (water and sewer, access to the plot, planning
+ * class). Each is saved on the server at once: the card, the verdict and the charts re-run without
+ * a Locatan call. Shown everywhere as entered by that person, never as source data.
+ */
+function TeamAnswers({ id, reportId }: { id: CharacteristicId; reportId: string }) {
+  const values = useApp((s) => s.reports.find((x) => x.id === reportId)?.teamValues)
+  const canSave = useApp((s) => !!s.reports.find((x) => x.id === reportId)?.backendId)
+  const [author, setAuthor] = useState(() => {
+    try {
+      return localStorage.getItem(AUTHOR_KEY) ?? ''
+    } catch {
+      return ''
+    }
+  })
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const inputs = TEAM_INPUTS[id] ?? []
+
+  const run = async (key: string, job: () => Promise<void>) => {
+    setBusy(key)
+    setError(null)
+    try {
+      await job()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'The answer could not be saved.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const save = (key: string, value: string) => {
+    const name = author.trim()
+    if (!name) return setError('Add your name first: the answer is shown as entered by you.')
+    try {
+      localStorage.setItem(AUTHOR_KEY, name)
+    } catch {
+      /* storage disabled: the name is just not remembered */
+    }
+    void run(key, async () => {
+      await useApp.getState().setTeamValue(reportId, key, value, name, note.trim() || null)
+      setNote('')
+    })
+  }
+
+  const field = 'w-full h-7 px-2 rounded-md bg-white text-black text-xs/4 outline-none [box-shadow:#E2E2E2_0px_0px_0px_1px] focus:[box-shadow:#1A1A1A_0px_0px_0px_1.5px]'
+
+  return (
+    <section aria-label="The team's answer" className="flex flex-col p-3 rounded-[10px] gap-2.5 shrink-0 bg-white">
+      <div className="flex flex-col gap-1">
+        <div className="font-semibold text-black text-[11px]/3.5">The team's answer</div>
+        <p className="text-ui-fg-muted text-[11px]/3.5">
+          Not in the open data. Ask the town hall or check on site, then record the answer here. It is shown as entered by you.
+        </p>
+      </div>
+
+      {!canSave ? (
+        <p className="text-ui-fg-secondary text-[11px]/3.5">Re-run the analysis on the plot to add the team's answers.</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex flex-col gap-1 text-ui-fg-secondary text-[11px]/3.5">
+              Your name
+              <input value={author} onChange={(e) => setAuthor(e.currentTarget.value)} maxLength={80} autoComplete="name" className={field} />
+            </label>
+            <label className="flex flex-col gap-1 text-ui-fg-secondary text-[11px]/3.5">
+              Where from? <span className="sr-only">(optional)</span>
+              <input value={note} onChange={(e) => setNote(e.currentTarget.value)} maxLength={500} placeholder="Optional" className={field} />
+            </label>
+          </div>
+
+          {inputs.map((f) => {
+            const tv = values?.[f.key]
+            return (
+              <div key={f.key} className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-black text-xs/4">{f.label}</span>
+                  {tv && (
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => void run(f.key, () => useApp.getState().removeTeamValue(reportId, f.key))}
+                      className="font-medium text-ui-fg-secondary text-[11px]/3.5 cursor-pointer hover:text-black disabled:cursor-wait"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <div role="radiogroup" aria-label={f.label} className="flex p-0.5 rounded-lg bg-ui-track">
+                  {f.choices.map((c) => {
+                    const on = tv?.value === c.value
+                    return (
+                      <button
+                        key={c.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        disabled={busy !== null}
+                        onClick={() => !on && save(f.key, c.value)}
+                        className={`flex items-center justify-center h-7 grow basis-0 px-1 rounded-md text-[11px]/3.5 cursor-pointer disabled:cursor-wait ${
+                          on ? 'bg-ui-surface-raised shadow-ui-active font-semibold text-black' : 'text-ui-fg-secondary hover:text-black'
+                        }`}
+                      >
+                        {busy === f.key && !on ? '…' : c.label}
+                      </button>
+                    )
+                  })}
+                </div>
+                {tv && (
+                  <p className="text-ui-fg-muted text-[11px]/3.5">
+                    Entered by {tv.author} · {enteredOn(tv.entered_at)}
+                    {tv.note ? ` · ${tv.note}` : ''}
+                  </p>
+                )}
+              </div>
+            )
+          })}
+
+          {error && (
+            <p role="alert" className="text-[#9B1C1C] text-[11px]/3.5">
+              {error}
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
 /** Board 4 · Detail panel for the selected characteristic (340px, right). */
 export function DetailPanel() {
   const id = useApp((s) => s.analysis.selectedResultId)
   const layerVisible = useApp((s) => s.analysis.layerVisible)
+  const reportId = useApp((s) => s.analysis.reportId)
   const result = useApp((s) => (id ? s.reports.find((x) => x.id === s.analysis.reportId)?.results?.[id] : undefined))
   const { selectResult, toggleResultLayer } = useApp.getState()
   if (!id) return null
@@ -67,6 +204,8 @@ export function DetailPanel() {
             </div>
           ))}
         </div>
+
+        {reportId && TEAM_INPUTS[id] && <TeamAnswers key={`${reportId}-${id}`} id={id} reportId={reportId} />}
 
         {r.criteria && (
           // How the status above was decided: the team's own thresholds, never a legal rule.

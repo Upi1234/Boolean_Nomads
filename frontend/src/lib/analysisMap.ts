@@ -257,7 +257,8 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
     }
 
     /** `restored`: the analysis was swapped in by a tab switch, so keep the restored camera. */
-    const sync = (a: Analysis, prev?: Analysis, restored = false) => {
+    /** `reportChanged`: the shown report's results changed (e.g. a team answer), so redraw its layers. */
+    const sync = (a: Analysis, prev?: Analysis, restored = false, reportChanged = false) => {
       const drawing = a.stage === 'drawing'
       const vis = (on: boolean) => (on ? 'visible' : 'none')
 
@@ -294,6 +295,7 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
 
       // Selected result's layer (board 4).
       const layerChanged =
+        reportChanged ||
         !prev ||
         prev.selectedResultId !== a.selectedResultId ||
         prev.layerVisible !== a.layerVisible ||
@@ -388,9 +390,11 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
     map.on('mousemove', onMove)
     window.addEventListener('keydown', onKey)
     sync(useApp.getState().analysis, undefined, true)
+    const shownReport = (st: ReturnType<typeof useApp.getState>) => st.reports.find((r) => r.id === st.analysis.reportId)
     const unsub = useApp.subscribe((s, p) => {
       if (s.activeTabId !== p.activeTabId) sync(s.analysis, undefined, true)
       else if (s.analysis !== p.analysis) sync(s.analysis, p.analysis)
+      else if (shownReport(s) !== shownReport(p)) sync(s.analysis, p.analysis, false, true)
     })
 
     return () => {

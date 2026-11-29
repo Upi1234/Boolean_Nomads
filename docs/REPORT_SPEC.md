@@ -132,9 +132,10 @@ project, not by the developers. Two cases:
 Either way it carries author, date and an optional note on where it came from. Cards use it like
 any other measurement. Deleting it brings back the Locatan value, or "no data".
 
-**Status:** built in the backend (`PUT` / `DELETE /api/projects/{id}/values/{key}`, the cards read
-them); no screen enters them yet (PLAN.md, Next). Until then the water & sewer and land cards stay
-"No data".
+**Status:** the detail panel of the water & sewer, main road access and land cover cards records
+`team.water_connection`, `team.sewer_connection`, `team.road_access` and `team.planning_class`
+(`PUT` / `DELETE /api/projects/{id}/values/{key}`). A report keeps them and sends them to the next
+run of the plot. The other fields below are accepted by the backend; no screen asks for them yet.
 
 Fields Locatan never returns, with fixed input types:
 

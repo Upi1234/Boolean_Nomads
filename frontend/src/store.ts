@@ -24,7 +24,16 @@ import {
   type TeamCriteria,
   type VerdictLevel,
 } from './data/analysis'
-import { analysePlot, type AnalysisResult, type ApiArea, type ApiCharts } from './lib/api'
+import {
+  analysePlot,
+  deleteTeamValue,
+  saveTeamValue,
+  type AnalysisResult,
+  type ApiArea,
+  type ApiCharts,
+  type ApiTeamValue,
+  type TeamUpdate,
+} from './lib/api'
 
 /* ---------- Types ---------- */
 
@@ -177,6 +186,9 @@ export interface Report {
   error?: string | null
   /** A later re-run of this plot failed (why): these results are kept and shown with that note. */
   rerunError?: string | null
+  /** The team's answers (water, sewer, road access, planning class), by key. Stored on the backend
+   *  project too; carried into the next run of the plot. */
+  teamValues?: Record<string, ApiTeamValue>
 }
 
 /** Reports whose backend request is running in this page (lost on reload, by design). */
@@ -544,6 +556,11 @@ interface AppState {
   finishReport: () => void
   /** The backend's answer for a report (or why there is none). */
   receiveResults: (reportId: string, out: AnalysisResult | null, error?: string) => void
+  /** Saves a team answer on a finished report: its cards, verdict and charts re-run on the server
+   *  (no Locatan call). Rejects with a message to show. */
+  setTeamValue: (reportId: string, key: string, value: unknown, author: string, note: string | null) => Promise<void>
+  /** Removes a team answer: the card goes back to Locatan's data, or No data. */
+  removeTeamValue: (reportId: string, key: string) => Promise<void>
   /** Asks the backend for a generating report's results, unless a request is already running
    *  (after a page reload none is: the animation calls this again). */
   runReport: (reportId: string) => void
@@ -565,6 +582,29 @@ export const useApp = create<AppState>()(
   persist(
     (set, get) => {
       const closeStartCard = () => set((s) => (s.analysis.stage === 'start' ? { analysis: { ...s.analysis, stage: null } } : {}))
+
+      /** The backend's answer after a team value changed: the report's cards, verdict, charts and
+       *  answers, wherever the report lives (the user may have switched tabs), and its plot's dot. */
+      const applyTeamUpdate = (reportId: string, u: TeamUpdate) =>
+        set((s) => {
+          const fill = (r: Report): Report =>
+            r.id !== reportId
+              ? r
+              : { ...r, results: u.results, verdict: u.verdict, dealbreakers: u.dealbreakers, area: u.area, charts: u.charts, teamValues: u.teamValues }
+          const dot = (plots: SavedPlot[], reports: Report[]) => {
+            const r = reports.find((x) => x.id === reportId)
+            return r ? plots.map((p) => (p.id === r.plotId ? { ...p, verdict: reportLevel(r) } : p)) : plots
+          }
+          const reports = s.reports.map(fill)
+          const projects = Object.fromEntries(
+            Object.entries(s.projects).map(([id, p]) => {
+              if (!p.reports?.some((r) => r.id === reportId)) return [id, p]
+              const pr = p.reports.map(fill)
+              return [id, { ...p, reports: pr, plots: dot(p.plots, pr) }]
+            }),
+          )
+          return { reports, plots: s.reports.some((r) => r.id === reportId) ? dot(s.plots, reports) : s.plots, projects }
+        })
 
       /** A finished report becomes what the map shows (unless another flow step is open). */
       const showReportOnMap = (r: Report) => {
@@ -957,8 +997,9 @@ export const useApp = create<AppState>()(
               startedAt: Date.now(),
               status: 'generating',
               intent: { intent: a.intent, floors: a.floors, footprint: a.footprint, criteria: a.criteria },
-              // The team's notes and choices carry over to the new run.
+              // The team's notes, choices and answers carry over to the new run.
               edits: previous?.edits,
+              teamValues: previous?.teamValues,
               editedAt: previous?.editedAt ?? null,
             }
             return {
@@ -993,7 +1034,7 @@ export const useApp = create<AppState>()(
           inFlight.add(reportId)
           // Only the overrides for the characteristics in this run are sent.
           const criteria = report.intent?.criteria ? criteriaFor(report.intent.criteria, null, report.queue) : null
-          analysePlot(report.plotName, report.vertices, report.queue, report.intent?.intent ?? null, criteria)
+          analysePlot(report.plotName, report.vertices, report.queue, report.intent?.intent ?? null, criteria, report.teamValues ?? null)
             .then((out) => get().receiveResults(reportId, out))
             .catch((e: unknown) => {
               if (leaving) return // cancelled by a reload, not failed: asked again on the next load
@@ -1025,6 +1066,18 @@ export const useApp = create<AppState>()(
             )
             return { reports: s.reports.map(fill), projects }
           }),
+
+        setTeamValue: async (reportId, key, value, author, note) => {
+          const r = get().reports.find((x) => x.id === reportId)
+          if (!r?.backendId) throw new Error('Re-run the analysis on the plot to add the team’s answers.')
+          applyTeamUpdate(reportId, await saveTeamValue(r.backendId, key, value, author, note))
+        },
+
+        removeTeamValue: async (reportId, key) => {
+          const r = get().reports.find((x) => x.id === reportId)
+          if (!r?.backendId) return
+          applyTeamUpdate(reportId, await deleteTeamValue(r.backendId, key))
+        },
 
         resolveNext: () =>
           set((s) => ({ analysis: { ...s.analysis, resolved: Math.min(s.analysis.queue.length, s.analysis.resolved + 1) } })),

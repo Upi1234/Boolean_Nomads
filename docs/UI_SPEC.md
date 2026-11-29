@@ -110,6 +110,14 @@ Title and close. The metric in large type with its caption and status badge; "Wh
 for building a house"; the rows; "Team criteria · not a planning or legal rule" with the card's
 criteria line; the source line; "Show / Hide layer on the map" (only when the card has a layer).
 
+**The team's answer** (Water & sewer, Main road access, Land cover): "Not in the open data. Ask
+the town hall or check on site, then record the answer here." "Your name" (required, remembered
+on this browser: answers are signed) and "Where from?" (optional), then each question as a
+segmented choice (water main, sewer: At the plot / Nearby / None; access to the plot: Paved road /
+Unpaved track / No road; planning class: Urban / Developable / Rural / Other). A click saves it;
+the card, verdict, charts and map update with no Locatan call. A saved answer shows "Entered by
+<name> · <date> · <source>" and Remove. The card rows mark it "(entered by <name>)".
+
 ## Report viewer (over the map)
 
 - **View:** the PDF itself (see REPORT_SPEC.md, the browser's own PDF toolbar hidden), with Edit
@@ -132,8 +140,8 @@ criteria line; the source line; "Show / Hide layer on the map" (only when the ca
 
 ## Next (not built)
 
-- Team values: "No data · Add value" on a card, "Edit value" in the detail panel, a "Team" tag and
-  "Entered by <name> · <date>" (the backend routes exist).
+- Team values for the other fields (stated plot area, planning limits, gas) and corrections of
+  Locatan values.
 - Planning and legal / Site visit text boxes.
 - Projects saved on the server, so the Share link opens the same project for the whole team.
 - Comments and notes on the map with threads, and sign-offs (`RightPanel.tsx` exists, not rendered).

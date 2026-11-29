@@ -35,6 +35,9 @@ Rule until the freeze: only fix what breaks the demo path (DESIGN.md section 6).
   gone from the map.
 - Demo fixtures re-exported: the Vallvidrera plot runs fully offline with `DEMO_MODE=1`.
 - A self-crossing outline gets a plain message. README added.
+- The team's answers: water and sewer, access to the plot and planning class, in the detail
+  panel; signed with a name, optional source; cards, verdict, charts, map and PDF update with no
+  Locatan call; kept across re-runs.
 - UI audit (29 Nov): the PDF summary cites the datasets really used; a failed re-run keeps the
   earlier report and says so; star, help, "Reset choices", the app menu and the avatar removed;
   no text asks users to enter values; "Not judged" badge for land cover; one rounded drawn-area
@@ -46,9 +49,8 @@ Rule until the freeze: only fix what breaks the demo path (DESIGN.md section 6).
 
 1. **Share** copies a link that only reopens the project in the same browser. Fine for the demo
    if nobody opens it elsewhere; say so if asked.
-2. **Water & sewer and Land cover are always "No data"** (no screen for team values yet, and land
-   cover is never judged). They now start unticked; if a user ticks them, the best verdict is
-   "Meets criteria with points to look at".
+2. **Water & sewer stays "No data" until the team answers** in its detail panel; Land cover is
+   never judged. Both start unticked.
 3. **An uncached plot takes about 30 s** (the UI now says "under a minute"). Run the demo plot once
    before presenting, or use `DEMO_MODE=1`.
 
@@ -69,8 +71,9 @@ Rule until the freeze: only fix what breaks the demo path (DESIGN.md section 6).
 
 ## Next (after the hackathon)
 
-1. Team values in the UI: "No data · Add value" on a card, edit and remove in the detail panel
-   (backend routes exist).
+1. Team values for the other fields: the stated plot area (`team.plot_area_m2`, report header),
+   permitted use, maximum height, setback, gas; and correcting a Locatan value (e.g. the slope
+   after a survey). The backend accepts them already.
 2. Projects on the server, opened from the Share link by the whole team (the backend already
    stores projects; the browser keeps its own copy today).
 3. Planning and legal / Site visit text boxes, on screen and in the PDF.

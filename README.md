@@ -99,8 +99,9 @@ MapLibre GL, zustand and react-pdf on the frontend. No LLM.
 ## Not covered yet
 
 - Analysis depth is promised for Catalonia; the map works everywhere and says so outside it.
-- Water and sewer connection and the planning class are not open data: the backend accepts
-  values entered by the team, the screens to enter them are next.
+- Water and sewer connection, access to the plot and the planning class are not open data: the
+  team records them in the result's detail panel, signed with a name; they show as entered by
+  that person, never as source data.
 - Projects are kept in the browser; sharing one project across the team by link is next.
 - No legal assessment, no 3D, no accounts.
 

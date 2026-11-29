@@ -79,7 +79,7 @@ Known competitor: Autodesk Forma Site Design (site planning, 3D massing, environ
 | 5 | As an architect, I want to export the report so that I can send it to my client | A PDF downloads | Built: with the team's title, introduction, notes and charts |
 | 6 | As an architect, I want to start from defaults for my building type so that setup takes seconds | Picking a house type prefills the criteria | Built: single-family, semi-detached, small block |
 | 7 | As a team member, I want to open the project from a link so that we all look at the same plot | Opening the link in a second browser shows the same project | Next: projects live in one browser today |
-| 8 | As a team member, I want to fill in and correct what the data cannot cover so that the analysis becomes complete over time | Entering "water: at the plot" turns the card from No data to a status that cites my name and the date | Next: built in the backend, no screen yet |
+| 8 | As a team member, I want to fill in and correct what the data cannot cover so that the analysis becomes complete over time | Entering "water: at the plot" turns the card from No data to a status that cites my name and the date | Built: water and sewer, access to the plot and planning class, in the detail panel |
 
 ### How the verdict works
 The team defines what a good plot is; the tool measures the plot against it. We do not claim to know better than the architect.
@@ -107,7 +107,7 @@ The app never claims that building is legally allowed. Locatan's parcel and perm
 ### MoSCoW
 | Must | Should |
 |---|---|
-| Map, search and draw — **built** | Team values in the UI — **next** |
+| Map, search and draw — **built** | Team values in the UI — **built** for the card fields |
 | Locatan data for the plot, 8 characteristics — **built** | Projects on the server, shared by link — **next** |
 | Criteria and verdict — **built** | Planning and legal / site visit boxes — **next** |
 | Sources on every figure — **built** | |

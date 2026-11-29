@@ -384,7 +384,7 @@ function CriteriaStep({ defaults }: { defaults: DefaultsState }) {
 
 /** Shown in place of thresholds for the characteristics judged without numbers. */
 const NO_THRESHOLDS: Partial<Record<CharacteristicId, string>> = {
-  water: 'No open data: ask the town hall or the water company. Shown as No data until the team can enter the answer.',
+  water: 'No open data: ask the town hall or the water company, then record the answer in the result’s details. No data until then.',
   land: 'Not judged: land cover is shown for information and never gives a pass or a red flag.',
 }
 
