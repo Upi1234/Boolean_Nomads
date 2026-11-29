@@ -1,7 +1,7 @@
 """Criteria engine. Pure functions, no I/O.
 
 Hard rules (CLAUDE.md): any status other than ok gives `unknown`, never a pass; verdict wording
-is fixed; the LLM never decides pass or fail.
+is fixed; only code decides pass or fail.
 """
 
 from __future__ import annotations
