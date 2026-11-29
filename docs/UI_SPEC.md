@@ -102,7 +102,9 @@ back once they do something (rule 7; PLAN.md, Next).
    colours), the elevation low / high labels, and a card beside the plot with one row per result
    (status dot, name, metric) and a legend. Clicking a row (or a card in the left column) shows
    only that result and opens its detail panel; clicking the plot again shows all of them, and
-   once more goes back to the plain outline. The plot shows a pointer cursor in this stage.
+   once more goes back to the plain outline. The card's × or a click on the map outside the plot
+   closes it. The plot shows a pointer cursor in this stage. Draw plot (toolbar) starts a new plot
+   once the current one has a report; the reported plot stays in the left column.
 
 ## Detail panel (340 px, right)
 

@@ -360,6 +360,10 @@ function nextPlotName(plots: SavedPlot[], location: string | null) {
   return location ? `Plot ${n} · ${location}` : `Plot ${n}`
 }
 
+/** The plot being drawn or configured: its saved name, else the number it will get ("Plot 02"). */
+export const currentPlotName = (s: { plots: SavedPlot[]; analysis: Analysis }) =>
+  s.plots.find((p) => p.id === s.analysis.plotId)?.name ?? `Plot ${String(s.plots.length + 1).padStart(2, '0')}`
+
 /** Latest report first. */
 export const byNewest = (a: Report, b: Report) => b.startedAt - a.startedAt
 
@@ -845,10 +849,13 @@ export const useApp = create<AppState>()(
             closeStartCard()
             return set({ tool })
           }
-          // Draw plot runs the whole analysis flow. While a step is open it just stays
-          // on that step (no restart); the ✕ / Escape ends the flow.
+          // Draw plot runs the whole analysis flow. A plot that already has a report (its results
+          // showing, or nothing open) stays in the list, and Draw plot starts a new one.
+          const reported = !!a.plotId && get().plots.some((p) => p.id === a.plotId)
+          if (a.stage === 'results' || (a.stage === null && reported)) return get().startDrawing()
+          // While drawing, configuring or generating it stays on that step (no restart); ✕ / Escape ends it.
           if (a.stage !== null) return set({ tool })
-          // A plot already drawn: re-open its configure step. Otherwise the start card.
+          // A drawn plot without a report yet: re-open its configure step. Otherwise the start card.
           if (a.closed && a.vertices.length >= 3) return set({ tool, leftOpen: false, analysis: { ...a, stage: 'configure', configStep: 'what' } })
           set({ tool, leftOpen: false, analysis: { ...freshAnalysis(), starred: a.starred, stage: 'start' } })
         },

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { CONFIG_STEPS, useApp, type ConfigStep } from '../../store'
+import { CONFIG_STEPS, currentPlotName, useApp, type ConfigStep } from '../../store'
 import { fetchCriteriaDefaults } from '../../lib/api'
 import {
   CHARACTERISTICS,
@@ -676,6 +676,7 @@ function CharacteristicCard({ c, on, onToggle, tooltipAlign }: { c: Characterist
 
 function PlotStep() {
   const vertices = useApp((s) => s.analysis.vertices)
+  const plotName = useApp(currentPlotName)
   const stats = plotStats(vertices)
   const redraw = () => {
     useApp.setState((s) => ({ analysis: { ...s.analysis, stage: null } }))
@@ -685,7 +686,7 @@ function PlotStep() {
     <>
       <StepTitle title="Your plot" subtitle="The outline you drew on the map. Redraw it if it doesn't match the land." />
       <div className="flex flex-col p-3 rounded-lg gap-2 bg-white">
-        <div className="font-semibold text-black text-[11px]/3.5">Plot 1</div>
+        <div className="font-semibold text-black text-[11px]/3.5">{plotName}</div>
         <div className="grid grid-cols-2 gap-x-6 gap-y-2">
           {(
             [

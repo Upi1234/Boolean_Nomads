@@ -171,7 +171,7 @@ function overviewLayer(report: Report): { layer: ResultLayer; has: Set<Character
 }
 
 /** The card beside the plot: one row per result (click one for its details) and a legend. */
-function summaryCard(report: Report, has: Set<CharacteristicId>, onPick: (id: CharacteristicId) => void) {
+function summaryCard(report: Report, has: Set<CharacteristicId>, onPick: (id: CharacteristicId) => void, onClose: () => void) {
   const card = document.createElement('div')
   card.className =
     '[font-synthesis:none] antialiased flex flex-col w-60 p-1.5 rounded-[10px] bg-white [box-shadow:#0000002E_0px_0px_0.5px,#0000001A_0px_3px_8px,#0000001A_0px_1px_3px] text-xs/4 cursor-default'
@@ -193,14 +193,19 @@ function summaryCard(report: Report, has: Set<CharacteristicId>, onPick: (id: Ch
     ...(has.has('flood') ? ['<div class="flex items-center gap-1.5"><span class="w-3 h-0.5 bg-[#2563EB]"></span>River flood zone</div>'] : []),
     ...(has.has('protected') ? ['<div class="flex items-center gap-1.5"><span class="w-3 border-t-[1.5px] border-dashed border-[#D64545]"></span>Natura 2000</div>'] : []),
   ]
-  card.innerHTML = `<div class="px-2 pt-1 pb-1 font-semibold text-black text-[11px]/3.5">All results · click one for details</div>
+  card.innerHTML = `<div class="flex items-center justify-between gap-2 pl-2 pt-0.5 pb-0.5">
+      <span class="font-semibold text-black text-[11px]/3.5">All results · click one for details</span>
+      <button type="button" data-close aria-label="Close all results" title="Close (click the plot to show it again)" class="flex items-center justify-center size-6 rounded-md shrink-0 text-[#5C5C5C] text-[15px]/4 cursor-pointer hover:bg-[#F3F3F3]">×</button>
+    </div>
     ${rows}
     ${legend.length ? `<div class="flex flex-col gap-1 mt-1 pt-1.5 px-2 pb-1 border-t border-[#F0F0F0] text-[#8C8C8C] text-[10px]/3">${legend.join('')}</div>` : ''}`
   // Clicks stay on the card: the map underneath must not read them as a click on the plot.
   for (const type of ['mousedown', 'mouseup', 'click', 'dblclick', 'pointerdown', 'touchstart'])
     card.addEventListener(type, (e) => e.stopPropagation())
   card.addEventListener('click', (e) => {
-    const id = (e.target as HTMLElement).closest('button')?.dataset.id as CharacteristicId | undefined
+    const button = (e.target as HTMLElement).closest('button')
+    if (button?.hasAttribute('data-close')) return onClose()
+    const id = button?.dataset.id as CharacteristicId | undefined
     if (id) onPick(id)
   })
   return card
@@ -312,7 +317,12 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
         src(map, 'an-result').setData(layer?.features ?? EMPTY)
         if (overview && report && poly) {
           const [, s, e, n] = bbox(poly)
-          const card = summaryCard(report, overview.has, (id) => useApp.getState().selectResult(id))
+          const card = summaryCard(
+            report,
+            overview.has,
+            (id) => useApp.getState().selectResult(id),
+            () => useApp.getState().toggleOverview(),
+          )
           labels.push(new maplibregl.Marker({ element: card, anchor: 'left', offset: [16, 0] }).setLngLat([e, (s + n) / 2]).addTo(map))
         }
         for (const l of layer?.labels ?? []) {
@@ -340,7 +350,9 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
     }
 
     const onClick = (e: maplibregl.MapMouseEvent) => {
-      const { analysis: a, addVertex, closePlot } = useApp.getState()
+      const { analysis: a, addVertex, closePlot, toggleOverview } = useApp.getState()
+      // Results: a click on the map outside the plot closes the "all results" card.
+      if (a.stage === 'results' && a.overview && !map.queryRenderedFeatures(e.point, { layers: ['an-plot-fill'] }).length) return toggleOverview()
       if (a.stage !== 'drawing' || a.closed) return
       const dist = (v: LngLat) => {
         const p = map.project(v)

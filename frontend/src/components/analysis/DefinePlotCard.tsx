@@ -1,4 +1,4 @@
-import { useApp } from '../../store'
+import { currentPlotName, useApp } from '../../store'
 import { formatDrawnArea, formatLength, formatLngLat, plotStats } from '../../data/analysis'
 import { FLOAT } from '../ui'
 import { CloseIcon, PlotOutlineIcon } from './icons'
@@ -7,6 +7,7 @@ import { CloseIcon, PlotOutlineIcon } from './icons'
 export function DefinePlotCard() {
   const vertices = useApp((s) => s.analysis.vertices)
   const closed = useApp((s) => s.analysis.closed)
+  const plotName = useApp(currentPlotName)
   const { finishPlot, exitAnalysis } = useApp.getState()
   const stats = plotStats(vertices)
   const canFinish = vertices.length >= 3
@@ -33,7 +34,7 @@ export function DefinePlotCard() {
       <p className="text-ui-fg-secondary text-xs/4.25">{hint}</p>
 
       <div className="flex flex-col p-3 rounded-lg gap-2 bg-white">
-        <div className="font-semibold text-black text-[11px]/3.5">Plot 1</div>
+        <div className="font-semibold text-black text-[11px]/3.5">{plotName}</div>
         <div className="grid grid-cols-2 gap-x-6 gap-y-2">
           <Stat label="Area (drawn)" value={stats ? formatDrawnArea(stats.area) : '—'} />
           <Stat label="Perimeter" value={stats ? formatLength(stats.perimeter) : '—'} />
