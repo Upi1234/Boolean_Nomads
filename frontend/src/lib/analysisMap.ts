@@ -20,6 +20,7 @@ import {
   type ResultLayer,
 } from '../data/analysis'
 import { statusStyleOf } from '../data/reportData'
+import { RESULTS_FADE_MS, easeInOutSine } from './ease'
 
 /** The backend's map layer for a result of the current report (null: none to show). */
 function resultLayer(reportId: string | null, id: CharacteristicId): ResultLayer | null {
@@ -99,6 +100,28 @@ function addLayers(map: maplibregl.Map) {
 }
 
 const src = (map: maplibregl.Map, id: (typeof SOURCES)[number]) => map.getSource(id) as GeoJSONSource
+
+/**
+ * Opacity of the results and the plot, 0..1: eased in as the "generating report" glow
+ * (AnalysingOverlay) fades out. Set every frame, so MapLibre's own paint transitions are off.
+ */
+function setResultsOpacity(map: maplibregl.Map, k: number) {
+  const instant = { duration: 0, delay: 0 }
+  const line: maplibregl.ExpressionSpecification = ['*', k, ['coalesce', ['get', 'opacity'], 1]]
+  map.setPaintProperty('an-result-fill', 'fill-opacity', ['*', k, ['coalesce', ['get', 'fillOpacity'], 0.3]])
+  map.setPaintProperty('an-result-line', 'line-opacity', line)
+  map.setPaintProperty('an-result-dash', 'line-opacity', line)
+  for (const [layer, props] of [
+    ['an-result-pt', ['circle-opacity', 'circle-stroke-opacity']],
+    ['an-plot-fill', ['fill-opacity']],
+    ['an-plot-line', ['line-opacity']],
+  ] as const) {
+    for (const prop of props) {
+      map.setPaintProperty(layer, `${prop}-transition`, instant)
+      map.setPaintProperty(layer, prop, k)
+    }
+  }
+}
 
 /* ---------- HTML labels (board styles) ---------- */
 
@@ -248,6 +271,22 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
     let labels: maplibregl.Marker[] = []
     let lastFitKey = ''
     let cursor: LngLat | null = null
+    let fadeRaf = 0
+
+    /** Results in: the map layers and their labels ease from 0 to 1 (time-based, one rAF loop). */
+    const fadeInResults = (markers: maplibregl.Marker[]) => {
+      cancelAnimationFrame(fadeRaf)
+      const start = performance.now()
+      const step = () => {
+        const t = Math.min(1, (performance.now() - start) / RESULTS_FADE_MS)
+        setResultsOpacity(map, easeInOutSine(t))
+        fadeRaf = t < 1 ? requestAnimationFrame(step) : 0
+      }
+      step()
+      // Markers set their own inline opacity, so the fade runs as a Web Animation over it.
+      for (const m of markers)
+        m.getElement().animate([{ opacity: 0 }, { opacity: 1 }], { duration: RESULTS_FADE_MS, easing: 'cubic-bezier(0.37, 0, 0.63, 1)' })
+    }
 
     const clearLabels = () => {
       labels.forEach((m) => m.remove())
@@ -308,6 +347,9 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
         prev.reportId !== a.reportId ||
         prev.vertices !== a.vertices ||
         prev.stage !== a.stage
+      // From the glow straight into the results: they fade in under it.
+      const resultsIn = !restored && prev?.stage === 'generating' && a.stage === 'results'
+      if (resultsIn) setResultsOpacity(map, 0)
       if (layerChanged) {
         clearLabels()
         // Every result at once (the plot was clicked), or the one selected result.
@@ -330,6 +372,7 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
           labels.push(new maplibregl.Marker({ element: el(html), anchor, offset }).setLngLat(l.at).addTo(map))
         }
       }
+      if (resultsIn) fadeInResults(labels)
 
       // Drawing: crosshair, no double-click zoom (double-click closes the ring).
       map.getCanvas().style.cursor = drawing && !a.closed ? 'crosshair' : ''
@@ -411,6 +454,7 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
 
     return () => {
       unsub()
+      cancelAnimationFrame(fadeRaf)
       map.off('click', onClick)
       map.off('click', 'an-plot-fill', onPlotClick)
       map.off('mouseenter', 'an-plot-fill', onPlotEnter)

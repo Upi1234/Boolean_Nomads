@@ -1,40 +1,55 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { Map } from 'maplibre-gl'
 import { useApp } from '../../store'
-import { charById, type LngLat } from '../../data/analysis'
+import { charById } from '../../data/analysis'
+import { SpinnerIcon } from '../icons'
+import { RESULTS_FADE_MS, easeInOutSine } from '../../lib/ease'
+
+/* ---------- Look ---------- */
+
+const BORDER = '#3D3D3D'
+/** The results outline (lib/analysisMap.ts): the border eases into it as the results fade in. */
+const INK = [0x1a, 0x1a, 0x1a]
+const GREY = [0x3d, 0x3d, 0x3d]
+const LIGHT = '#FFF8EC'
 
 /* ---------- Timings (ms) ---------- */
 
-const FADE_IN_MS = 400
-const FADE_OUT_MS = 500
-/** Sweep and scan line share this cycle (keyframes in index.css); the scan runs half a cycle behind. */
-const CYCLE_MS = 2200
-/** Each sparkle lives 900 ms of an 1800 ms cycle (sv-sparkle in index.css). */
-const SPARKLE_CYCLE_MS = 1800
-const SPARKLES = 10
+/** The glow starts once the border is on screen. */
+const GLOW_DELAY_MS = 150
+const GLOW_IN_MS = 900
+/** Glow out, border into the results outline: the same span as the results fade-in. */
+const EXIT_MS = RESULTS_FADE_MS
+const BREATHE_MS = 4500
+const LAP_MS = 7000
+/** The travelling light's share of the perimeter. */
+const DASH = 0.16
 
-/** Skew of the light sweep band (tan 20°). */
-const SKEW_TAN = Math.tan((20 * Math.PI) / 180)
-/** Corner brackets: offset outside the plot's bounding box and arm length (px). */
-const BRACKET_X = 18
-const BRACKET_Y = 6
-const BRACKET_ARM = 16
+/** Travelling light: three stacked copies of the dash, so its ends fade out like real light. */
+const DASH_LAYERS = [
+  { width: 2, blur: 0.5, opacity: 0.9 },
+  { width: 5, blur: 2.5, opacity: 0.45 },
+  { width: 9, blur: 5, opacity: 0.2 },
+]
+/** Filter regions reach this far (px) past the plot's box: enough for the widest blur. */
+const BLUR_MARGIN = 40
 
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x)
 
 /**
- * Board 3 · "Analysing effect", drawn over the map while the report generates.
- * Mounted for the generating stage, and kept FADE_OUT_MS after it, for the exit.
+ * The plot's "generating report" glow, drawn over the map while the report generates.
+ * Mounted for the generating stage, and kept EXIT_MS after it, for the exit.
  */
 export function AnalysingOverlay({ map }: { map: Map }) {
   const generating = useApp((s) => s.analysis.stage === 'generating' && s.analysis.vertices.length >= 3)
-  // `session` re-keys the effect on each run, so the fade-in replays.
+  // `session` re-keys the effect on each run, so the entrance replays.
   const [p, setP] = useState({ on: generating, rendered: generating, session: 0 })
   if (generating !== p.on) setP({ on: generating, rendered: generating || p.rendered, session: generating ? p.session + 1 : p.session })
 
   useEffect(() => {
     if (p.on || !p.rendered) return
-    const t = window.setTimeout(() => setP((s) => ({ ...s, rendered: false })), FADE_OUT_MS)
+    const t = window.setTimeout(() => setP((s) => ({ ...s, rendered: false })), EXIT_MS + 50)
     return () => window.clearTimeout(t)
   }, [p.on, p.rendered])
 
@@ -43,259 +58,239 @@ export function AnalysingOverlay({ map }: { map: Map }) {
 }
 
 /**
- * One SVG over the whole map canvas. Plot geometry is written straight to the elements
- * (setAttribute) from MapLibre's own 'render' event, so it moves in the same frame as the
- * map: no React state per frame, no lag. All motion is CSS keyframes on transform and
- * opacity; sizes reach the keyframes through CSS variables set in the same callback.
+ * One SVG over the map canvas; every layer is the same plot path. Geometry is written straight
+ * to the elements from MapLibre's own 'render' event, so it moves in the same frame as the map.
+ * Opacities and the light's position are computed from performance.now() in one
+ * requestAnimationFrame loop (no React state per frame, no per-frame increments).
  */
 function Effect({ map, leaving }: { map: Map; leaving: boolean }) {
   const vertices = useApp((s) => s.analysis.vertices)
   const queue = useApp((s) => s.analysis.queue)
   const resolved = useApp((s) => s.analysis.resolved)
-  // Finishing into the results: the outline settles to the solid ink line drawn by the map.
+  // Finishing into the results: the border eases into the results outline drawn by the map.
   const settle = useApp((s) => s.analysis.stage === 'results')
   const [reduced] = useState(prefersReducedMotion)
-  // Staggered start per sparkle, fixed for the run (a new delay would jump a running animation).
-  const [sparkleDelays] = useState(() => Array.from({ length: SPARKLES }, (_, i) => Math.round((i * SPARKLE_CYCLE_MS) / SPARKLES + Math.random() * 120)))
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, '')
 
   const svgRef = useRef<SVGSVGElement>(null)
-  const sweepRef = useRef<SVGRectElement>(null)
-  const scanRef = useRef<SVGGElement>(null)
-  const bracketsRef = useRef<SVGPathElement>(null)
   const pillRef = useRef<HTMLDivElement>(null)
+  // Read by the frame loop.
+  const leftAt = useRef<number | null>(null)
+  const settleRef = useRef(settle)
+  const kick = useRef<() => void>(() => {})
+
+  useEffect(() => {
+    settleRef.current = settle
+  }, [settle])
+  useEffect(() => {
+    if (leaving && leftAt.current === null) {
+      leftAt.current = performance.now()
+      kick.current()
+    }
+  }, [leaving])
 
   // Layout effect: the first placement lands before paint, so nothing flashes at 0,0.
   useLayoutEffect(() => {
     const svg = svgRef.current
     if (!svg || vertices.length < 3) return
-    const polys = Array.from(svg.querySelectorAll<SVGPathElement>('[data-poly]'))
-    const scanLines = Array.from(svg.querySelectorAll<SVGLineElement>('[data-scan]'))
-    const sparkEls = Array.from(svg.querySelectorAll<SVGGElement>('[data-spark]'))
-    const sparks: LngLat[] = sparkEls.map(() => randomPointIn(vertices))
+    const q = <T extends Element>(sel: string) => Array.from(svg.querySelectorAll<T>(sel))
+    const polys = q<SVGPathElement>('[data-poly]')
+    const filters = q<SVGFilterElement>('filter')
+    const border = svg.querySelector<SVGPathElement>('[data-border]')!
+    const fill = svg.querySelector<SVGPathElement>('[data-fill]')!
+    const halo = svg.querySelector<SVGPathElement>('[data-halo]')!
+    const inner = svg.querySelector<SVGPathElement>('[data-inner]')
+    const dashes = q<SVGPathElement>('[data-dash]')
+    const dashGroup = svg.querySelector<SVGGElement>('[data-dashes]')
+    const startedAt = performance.now()
+    let perimeter = 0
     let lastD = ''
 
-    const placeSpark = (i: number) => {
-      const q = map.project(sparks[i])
-      sparkEls[i].setAttribute('transform', `translate(${q.x.toFixed(1)} ${q.y.toFixed(1)})`)
+    /** The light's place on the border: a fraction of a lap, so it is the same at every zoom. */
+    const paintDash = (now: number) => {
+      if (!dashes.length || perimeter <= 0) return
+      const lap = ((now - startedAt) % LAP_MS) / LAP_MS
+      const offset = (-lap * perimeter).toFixed(2)
+      for (const el of dashes) el.setAttribute('stroke-dashoffset', offset)
     }
 
     const place = () => {
       const pts = vertices.map((v) => map.project(v))
-      const d = `M${pts.map((q) => `${q.x.toFixed(1)} ${q.y.toFixed(1)}`).join('L')}Z`
+      const d = `M${pts.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('L')}Z`
       // 'render' also fires for tile loads with the camera still: skip the writes then.
       if (d === lastD) return
       lastD = d
       for (const el of polys) el.setAttribute('d', d)
 
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-      for (const q of pts) {
-        if (q.x < x0) x0 = q.x
-        if (q.x > x1) x1 = q.x
-        if (q.y < y0) y0 = q.y
-        if (q.y > y1) y1 = q.y
+      for (const p of pts) {
+        if (p.x < x0) x0 = p.x
+        if (p.x > x1) x1 = p.x
+        if (p.y < y0) y0 = p.y
+        if (p.y > y1) y1 = p.y
       }
-      const w = x1 - x0
-      const h = y1 - y0
-
-      // Sweep: a band 35% of the plot's width, skewed 20°, travelling from fully left of
-      // the plot to fully right of it.
-      const sweep = sweepRef.current
-      if (sweep) {
-        const band = Math.max(24, w * 0.35)
-        const H = h + 40
-        const k = (SKEW_TAN * H) / 2
-        sweep.setAttribute('x', (x0 - band - k).toFixed(1))
-        sweep.setAttribute('y', (y0 - 20).toFixed(1))
-        sweep.setAttribute('width', band.toFixed(1))
-        sweep.setAttribute('height', H.toFixed(1))
-        sweep.style.setProperty('--sv-travel', `${(w + band + 2 * k).toFixed(1)}px`)
+      // Blur only around the plot, not over the whole canvas.
+      for (const f of filters) {
+        f.setAttribute('x', (x0 - BLUR_MARGIN).toFixed(0))
+        f.setAttribute('y', (y0 - BLUR_MARGIN).toFixed(0))
+        f.setAttribute('width', (x1 - x0 + 2 * BLUR_MARGIN).toFixed(0))
+        f.setAttribute('height', (y1 - y0 + 2 * BLUR_MARGIN).toFixed(0))
       }
 
-      // Scan line: drawn along the top edge, translated down by the plot's height.
-      for (const l of scanLines) {
-        l.setAttribute('x1', (x0 - 20).toFixed(1))
-        l.setAttribute('x2', (x1 + 20).toFixed(1))
-        l.setAttribute('y1', y0.toFixed(1))
-        l.setAttribute('y2', y0.toFixed(1))
+      // Perimeter in screen px, so the light keeps its share of the border at every zoom.
+      if (dashes.length) {
+        perimeter = dashes[0].getTotalLength()
+        const on = (DASH * perimeter).toFixed(2)
+        const off = ((1 - DASH) * perimeter).toFixed(2)
+        for (const el of dashes) el.setAttribute('stroke-dasharray', `${on} ${off}`)
+        paintDash(performance.now())
       }
-      scanRef.current?.style.setProperty('--scan-h', `${h.toFixed(1)}px`)
 
-      const bx0 = x0 - BRACKET_X
-      const bx1 = x1 + BRACKET_X
-      const by0 = y0 - BRACKET_Y
-      const by1 = y1 + BRACKET_Y
-      const a = BRACKET_ARM
-      bracketsRef.current?.setAttribute(
-        'd',
-        `M${bx0} ${by0 + a}v${-a}h${a}M${bx1 - a} ${by0}h${a}v${a}M${bx1} ${by1 - a}v${a}h${-a}M${bx0 + a} ${by1}h${-a}v${-a}`,
-      )
-
-      // Pill: centred on the plot, 16px above the brackets (its own CSS lifts it by its height).
-      if (pillRef.current) pillRef.current.style.transform = `translate3d(${((x0 + x1) / 2).toFixed(1)}px, ${(by0 - 16).toFixed(1)}px, 0)`
-
-      for (let i = 0; i < sparkEls.length; i++) placeSpark(i)
+      // Pill: centred on the plot, 14px above it (its own CSS lifts it by its height).
+      if (pillRef.current) pillRef.current.style.transform = `translate3d(${((x0 + x1) / 2).toFixed(1)}px, ${(y0 - 14).toFixed(1)}px, 0)`
     }
 
-    // Each sparkle moves to a new random spot between its flashes (it is at scale 0 then).
-    const onIteration = (e: AnimationEvent) => {
-      const i = Number((e.target as Element).getAttribute('data-spark-i'))
-      if (!Number.isInteger(i) || !sparkEls[i]) return
-      sparks[i] = randomPointIn(vertices)
-      placeSpark(i)
+    /** One frame; returns whether another is needed. */
+    const frame = (now: number) => {
+      const enter = easeInOutSine(clamp01((now - startedAt - GLOW_DELAY_MS) / GLOW_IN_MS))
+      const exit = leftAt.current === null ? 0 : easeInOutSine(clamp01((now - leftAt.current) / EXIT_MS))
+      const glow = enter * (1 - exit)
+
+      if (reduced) {
+        halo.setAttribute('opacity', (0.18 * glow).toFixed(3))
+      } else {
+        // 0 → 1 → 0 over one breath; a cosine, so it is smooth at both ends and loops without a seam.
+        const b = 0.5 - 0.5 * Math.cos((2 * Math.PI * (now - startedAt)) / BREATHE_MS)
+        halo.setAttribute('opacity', ((0.1 + 0.18 * b) * glow).toFixed(3))
+        // Half the breathing: ±25% around 0.08 (the halo swings about ±47%).
+        inner?.setAttribute('opacity', (0.08 * (0.75 + 0.5 * b) * glow).toFixed(3))
+        dashGroup?.setAttribute('opacity', glow.toFixed(3))
+        paintDash(now)
+      }
+
+      // Exit: the fill fades out as the map's plot fill fades in; the border becomes the results
+      // outline (ink, 2px) when the results follow, or fades out when the run was cancelled.
+      fill.setAttribute('opacity', (1 - exit).toFixed(3))
+      if (pillRef.current) pillRef.current.style.opacity = glow.toFixed(3)
+      if (settleRef.current) {
+        const c = GREY.map((g, i) => Math.round(g + (INK[i] - g) * exit))
+        border.setAttribute('stroke', `rgb(${c.join(',')})`)
+        border.setAttribute('stroke-width', (1.5 + 0.5 * exit).toFixed(3))
+        border.setAttribute('opacity', '1')
+      } else {
+        border.setAttribute('opacity', (1 - exit).toFixed(3))
+      }
+
+      if (leftAt.current !== null) return exit < 1
+      // Reduced motion is still once the halo is in.
+      return !reduced || enter < 1
+    }
+
+    let raf = 0
+    const loop = () => {
+      raf = 0
+      if (frame(performance.now()) && !document.hidden) raf = requestAnimationFrame(loop)
+    }
+    kick.current = () => {
+      if (!raf && !document.hidden) raf = requestAnimationFrame(loop)
+    }
+    // Paused while the browser tab is hidden; time-based, so it resumes in the right place.
+    const onVisibility = () => {
+      if (document.hidden) {
+        cancelAnimationFrame(raf)
+        raf = 0
+      } else kick.current()
     }
 
     place()
+    frame(performance.now())
+    kick.current()
     map.on('render', place)
     map.on('resize', place)
-    svg.addEventListener('animationiteration', onIteration)
+    document.addEventListener('visibilitychange', onVisibility)
     return () => {
+      cancelAnimationFrame(raf)
+      kick.current = () => {}
       map.off('render', place)
       map.off('resize', place)
-      svg.removeEventListener('animationiteration', onIteration)
+      document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [map, vertices])
+  }, [map, vertices, reduced])
 
   if (vertices.length < 3) return null
 
   const current = queue[Math.min(resolved, queue.length - 1)]
-  const label = current ? `Analysing ${charById(current).title.toLowerCase()} · ${Math.min(resolved + 1, queue.length)} of ${queue.length}` : ''
+  const step = current ? charById(current).analysingHint : ''
 
   const ref = (name: string) => `${id}-${name}`
   const url = (name: string) => `url(#${ref(name)})`
-  const fadeOut: CSSProperties = { opacity: leaving ? 0 : 1, transition: `opacity ${FADE_OUT_MS}ms ease-out` }
-  // Filters measure in screen space over the whole canvas, so thin or moving shapes keep their blur.
-  const filter = (name: string, std: number) => (
-    <filter id={ref(name)} filterUnits="userSpaceOnUse" x="-50%" y="-50%" width="200%" height="200%">
+  // Regions are written in screen px from the render callback (around the plot only).
+  const blur = (name: string, std: number) => (
+    <filter key={name} id={ref(name)} filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
       <feGaussianBlur stdDeviation={std} />
     </filter>
   )
 
   return (
-    <div
-      className="pointer-events-none absolute inset-0 overflow-hidden"
-      style={{ animation: `sv-fade-in ${FADE_IN_MS}ms ease-out both` }}
-      aria-hidden
-    >
-      <svg ref={svgRef} className="absolute inset-0 size-full">
+    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+      <svg ref={svgRef} className="absolute inset-0 size-full" style={{ willChange: 'transform' }}>
         <defs>
           <clipPath id={ref('clip')}>
             <path data-poly />
           </clipPath>
-          <linearGradient id={ref('band')} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stopColor="#FFFFFF" stopOpacity="0" />
-            <stop offset="0.5" stopColor="#FFFFFF" stopOpacity="0.9" />
-            <stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
-          </linearGradient>
-          {filter('blur3', 3)}
-          {filter('blur4', 4)}
-          {filter('blur6', 6)}
-          {filter('blur8', 8)}
+          {blur('halo', 6)}
+          {blur('inner', 8)}
+          {DASH_LAYERS.map((l, i) => blur(`dash${i}`, l.blur))}
         </defs>
 
-        <g style={{ ...fadeOut, willChange: 'opacity' }}>
-          {/* d. Edge glow, outside the clip, breathing 0.6 ↔ 1 (static with reduced motion). */}
-          <g className={reduced ? undefined : 'sv-breathe'}>
-            <path data-poly fill="none" stroke="#FFFFFF" strokeOpacity="0.35" strokeWidth="10" strokeLinejoin="round" filter={url('blur8')} />
-            <path data-poly fill="none" stroke="#A9C2FF" strokeOpacity="0.6" strokeWidth="4" strokeLinejoin="round" filter={url('blur3')} />
-          </g>
+        <path data-poly data-fill fill="#1A1A1A" fillOpacity="0.04" />
+        {/* The border: constant underneath every glow layer. */}
+        <path data-poly data-border fill="none" stroke={BORDER} strokeWidth="1.5" strokeLinejoin="round" />
 
-          <g clipPath={url('clip')}>
-            {/* a. Luminous blue-white fill; a wide blurred stroke clipped inside the plot
-                brightens the edges and fades toward the centre. */}
-            <path data-poly fill="rgba(160,190,255,0.22)" />
-            <path data-poly fill="none" stroke="#FFFFFF" strokeOpacity="0.55" strokeWidth="32" strokeLinejoin="round" filter={url('blur8')} />
+        {/* 1. Halo, breathing (static with reduced motion). */}
+        <path data-poly data-halo fill="none" stroke={LIGHT} strokeWidth="10" strokeLinejoin="round" filter={url('halo')} opacity="0" />
 
-            {!reduced && (
-              <>
-                {/* b. Light sweep: diagonal white band, every 2.2 s. */}
-                <rect ref={sweepRef} className="sv-sweep" fill={url('band')} filter={url('blur6')} style={{ animationDuration: `${CYCLE_MS}ms` }} />
-                {/* c. Scan line: 12px soft glow behind a 2px line, half a cycle behind the sweep. */}
-                <g ref={scanRef} className="sv-scan" style={{ animationDuration: `${CYCLE_MS}ms`, animationDelay: `${-CYCLE_MS / 2}ms` }}>
-                  <line data-scan stroke="#FFFFFF" strokeOpacity="0.7" strokeWidth="12" filter={url('blur4')} />
-                  <line data-scan stroke="#FFFFFF" strokeWidth="2" />
-                </g>
-              </>
-            )}
-          </g>
-
-          {/* e. Sparkles along the edges and inside. Not clipped, so the ones on an edge stay whole. */}
-          {!reduced &&
-            sparkleDelays.map((delay, i) => (
-              <g key={i} data-spark>
-                <g className="sv-sparkle" data-spark-i={i} style={{ animationDuration: `${SPARKLE_CYCLE_MS}ms`, animationDelay: `${delay}ms` }}>
-                  <circle r="5" fill="#FFFFFF" fillOpacity="0.35" filter={url('blur3')} />
-                  <path d="M0 -4.5L1 -1L4.5 0L1 1L0 4.5L-1 1L-4.5 0L-1 -1Z" fill="#FFFFFF" />
-                </g>
-              </g>
-            ))}
-
-          {/* f. Corner brackets outside the bounding box, fading in once. */}
-          <path
-            ref={bracketsRef}
-            fill="none"
-            stroke="#1A1A1A"
-            strokeWidth="2"
-            strokeLinecap="round"
-            style={{ animation: `sv-fade-in ${FADE_IN_MS}ms ease-out 120ms both` }}
-          />
-        </g>
-
-        {/* Outline: soft ink while analysing, solid ink as it settles into the results. */}
-        <path
-          data-poly
-          fill="none"
-          strokeLinejoin="round"
-          style={{
-            stroke: settle ? '#1A1A1A' : 'rgba(26,26,26,0.45)',
-            strokeWidth: settle ? 2 : 1.5,
-            opacity: leaving && !settle ? 0 : 1,
-            transition: `stroke ${FADE_OUT_MS}ms ease-out, stroke-width ${FADE_OUT_MS}ms ease-out, opacity ${FADE_OUT_MS}ms ease-out`,
-          }}
-        />
+        {!reduced && (
+          <>
+            {/* 3. Inner light: lit from the edges, clipped to the inside of the plot. */}
+            <g clipPath={url('clip')}>
+              <path data-poly data-inner fill="none" stroke={LIGHT} strokeWidth="14" strokeLinejoin="round" filter={url('inner')} opacity="0" />
+            </g>
+            {/* 2. Travelling light: the widest, softest copy underneath. */}
+            <g data-dashes opacity="0">
+              {DASH_LAYERS.map((l, i) => ({ l, i }))
+                .reverse()
+                .map(({ l, i }) => (
+                  <path
+                    key={i}
+                    data-poly
+                    data-dash
+                    fill="none"
+                    stroke={LIGHT}
+                    strokeWidth={l.width}
+                    strokeOpacity={l.opacity}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    filter={url(`dash${i}`)}
+                  />
+                ))}
+            </g>
+          </>
+        )}
       </svg>
 
-      {/* g. "Analysing … · 2 of 5" pill, following the plot's top centre. */}
-      {label && (
-        <div ref={pillRef} className="absolute left-0 top-0 will-change-transform" style={fadeOut}>
-          <div className="[font-synthesis:none] flex items-center py-1.5 px-2.5 rounded-full gap-2 bg-ui-fg antialiased whitespace-nowrap -translate-x-1/2 -translate-y-full">
-            <span className="rounded-full shrink-0 bg-[#7CE0A3] size-1.75" />
-            <span className="font-medium text-white text-[11px]/3.5">{label}</span>
-          </div>
+      {/* "Analysing plot… · Flood zones", following the plot's top centre. */}
+      <div
+        ref={pillRef}
+        className="absolute left-0 top-0 will-change-transform"
+        style={{ opacity: 0 }}
+      >
+        <div className="[font-synthesis:none] flex items-center gap-1.5 py-1.5 px-3 rounded-full bg-white antialiased whitespace-nowrap text-xs/4 [box-shadow:#0000000F_0px_0px_0.5px,#00000014_0px_2px_8px] -translate-x-1/2 -translate-y-full">
+          <SpinnerIcon size={12} />
+          <span className="font-medium text-ui-fg">Analysing plot…</span>
+          {step && <span className="text-ui-fg-muted">· {step}</span>}
         </div>
-      )}
+      </div>
     </div>
   )
-}
-
-/* ---------- Geometry ---------- */
-
-/** A random point on the plot: half the time on an edge, otherwise inside it. */
-function randomPointIn(v: LngLat[]): LngLat {
-  if (Math.random() < 0.5) {
-    const i = Math.floor(Math.random() * v.length)
-    const a = v[i]
-    const b = v[(i + 1) % v.length]
-    const t = Math.random()
-    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
-  }
-  const xs = v.map((p) => p[0])
-  const ys = v.map((p) => p[1])
-  const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
-  for (let n = 0; n < 24; n++) {
-    const p: LngLat = [minX + Math.random() * (maxX - minX), minY + Math.random() * (maxY - minY)]
-    if (contains(v, p)) return p
-  }
-  return [xs.reduce((s, x) => s + x, 0) / v.length, ys.reduce((s, y) => s + y, 0) / v.length]
-}
-
-/** Ray casting point-in-polygon. */
-function contains(v: LngLat[], [x, y]: LngLat): boolean {
-  let inside = false
-  for (let i = 0, j = v.length - 1; i < v.length; j = i++) {
-    const [xi, yi] = v[i]
-    const [xj, yj] = v[j]
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside
-  }
-  return inside
 }

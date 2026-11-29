@@ -58,62 +58,7 @@ body {
   to { opacity: 0; transform: translateY(-8px) scale(0.98); }
 }
 
-/* ---------- Analysis flow animations (board 3 "Generating report") ---------- */
-
-/* Shared fade-in (overlay start, corner brackets). */
-@keyframes sv-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-/* Light sweep: a skewed white band crossing the plot left to right.
-   --sv-travel (band start to past the plot's right edge) is set from the map's render callback. */
-@keyframes sv-sweep {
-  from { transform: translateX(0) skewX(-20deg); }
-  to { transform: translateX(var(--sv-travel, 0px)) skewX(-20deg); }
-}
-.sv-sweep {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: sv-sweep 2.2s ease-in-out infinite;
-  will-change: transform;
-}
-
-/* Scan line moving down the plot's bounding box (--scan-h set from the render callback),
-   fading in and out at the ends so the loop has no pop. */
-@keyframes sv-scan {
-  0% { transform: translateY(0); opacity: 0; }
-  10% { opacity: 1; }
-  90% { opacity: 1; }
-  100% { transform: translateY(var(--scan-h, 0px)); opacity: 0; }
-}
-.sv-scan {
-  animation: sv-scan 2.2s ease-in-out infinite;
-  will-change: transform, opacity;
-}
-
-/* Edge glow breathing 0.6 <-> 1 over 1.8 s, sine easing. */
-@keyframes sv-breathe {
-  0%, 100% { opacity: 0.6; }
-  50% { opacity: 1; }
-}
-.sv-breathe {
-  animation: sv-breathe 1.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
-  will-change: opacity;
-}
-
-/* Sparkle: scale 0 -> 1 -> 0 over the first 900 ms of each 1.8 s cycle. */
-@keyframes sv-sparkle {
-  0% { transform: scale(0); opacity: 0; }
-  25% { transform: scale(1); opacity: 1; }
-  50%, 100% { transform: scale(0); opacity: 0; }
-}
-.sv-sparkle {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: sv-sparkle 1.8s ease-in-out infinite both;
-  will-change: transform, opacity;
-}
+/* ---------- Analysis flow ---------- */
 
 /* Skeleton shimmer: the board's gradient, tiled at 2× width and slid sideways. */
 @keyframes sv-shimmer {
@@ -133,15 +78,8 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .sv-shimmer,
-  .sv-shimmer-tile,
-  .sv-breathe {
+  .sv-shimmer-tile {
     animation: none;
-  }
-  /* The overlay doesn't render these with reduced motion; this is a backstop. */
-  .sv-sweep,
-  .sv-scan,
-  .sv-sparkle {
-    display: none;
   }
 }
 
