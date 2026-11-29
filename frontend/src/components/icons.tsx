@@ -240,3 +240,33 @@ export function SpinnerIcon({ size = 12, color = 'var(--ui-fg-muted)', className
     </svg>
   )
 }
+
+/* ---------- Left column rows (16px) ---------- */
+
+/** Document with a folded corner (report rows). */
+export function DocIcon({ size = 16, color = INK, strokeWidth = SW, className }: IconProps) {
+  return (
+    <svg {...svg(size, className)}>
+      <path d="M6.5 3.5h7.5l4.5 4.5v12.5h-12z" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinejoin="round" />
+      <path d="M13.5 3.5V8.5h5M9 13h6M9 16.5h4" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/** Hexagon (plot rows; matches the draw-plot tool). */
+export function HexagonIcon({ size = 16, color = INK, strokeWidth = SW, className }: IconProps) {
+  return (
+    <svg {...svg(size, className)}>
+      <path d="M12 3.5l7.4 4.25v8.5L12 20.5l-7.4-4.25v-8.5z" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/** Small chevron pointing down (rotate -90° for collapsed). */
+export function SmallChevronIcon({ size = 12, color = 'var(--ui-fg-muted)', className }: IconProps) {
+  return (
+    <svg {...svg(size, className)}>
+      <path d="M7 10l5 5 5-5" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}

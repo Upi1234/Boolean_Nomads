@@ -1,317 +1,276 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react'
-import { onActivate, useApp, type SavedPlot } from '../store'
-import { VERDICT_CHIP, formatArea } from '../data/analysis'
+import { useCallback, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { byNewest, onActivate, useApp, type Report, type SavedPlot } from '../store'
+import { VERDICT_CHIP, formatArea, verdictLevel } from '../data/analysis'
+import { reportTitle } from '../data/reportData'
+import { projectLocation } from '../lib/project'
 import { LEFT_PANEL_W, PANEL_EASE, PANEL_MS, mapHandle } from '../lib/mapHandle'
-import { ChevronRightIcon, CloseIcon, DrawPlotIcon, MoreIcon, PlotIcon, PlusIcon, RefreshIcon, SearchIcon, SpinnerIcon } from './icons'
+import { DocIcon, HexagonIcon, MoreIcon, SmallChevronIcon, SpinnerIcon } from './icons'
 import { InlineName } from './InlineName'
-import { ProjectHeader, startProjectRename } from './TopLeftBar'
-import { ReportsView } from './analysis/ReportsView'
-import { ACTIVE_TILE, Menu, Tooltip, useDismiss, type MenuItem } from './ui'
+import { ProjectHeader } from './TopLeftBar'
+import { downloadReportPdf } from './report/actions'
+import { ACTIVE_TILE, Menu, useDismiss, type MenuItem } from './ui'
 
 export { LEFT_PANEL_W }
 
-/* ---------- Small pieces ---------- */
+/* ---------- Row menu (right-click or ⋯) ---------- */
 
-/** 32×32 icon button with a tooltip (header actions). */
-function IconButton({ label, onClick, children, pressed }: { label: string; onClick: () => void; children: ReactNode; pressed?: boolean }) {
-  return (
-    <div className="relative group shrink-0">
-      <button
-        type="button"
-        aria-label={label}
-        aria-pressed={pressed}
-        onClick={onClick}
-        className={`flex items-center justify-center size-8 rounded-lg cursor-pointer ${pressed ? ACTIVE_TILE : 'hover:bg-ui-track'}`}
-      >
-        {children}
-      </button>
-      <Tooltip label={label} side="bottom" align="end" />
-    </div>
-  )
-}
+type MenuAt = { x: number; y: number } | null
 
-/** ⋯ button that opens a small menu under it. */
-function MoreMenu({ label, items, size = 32 }: { label: string; items: MenuItem[]; size?: 24 | 32 }) {
-  const [open, setOpen] = useState(false)
+/** Menu at a screen point, portalled to <body> (the column is transformed, so `fixed` inside
+ *  it would be relative to the column). */
+function RowMenu({ at, label, items, onClose }: { at: MenuAt; label: string; items: MenuItem[]; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
-  const close = useCallback(() => setOpen(false), [])
-  useDismiss(ref, open, close)
-  return (
-    <div ref={ref} className="relative shrink-0">
-      <button
-        type="button"
-        aria-label={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={(e) => {
-          e.stopPropagation()
-          setOpen((o) => !o)
-        }}
-        className={`flex items-center justify-center rounded-lg cursor-pointer hover:bg-ui-track ${size === 32 ? 'size-8' : 'size-6'}`}
-      >
-        <MoreIcon size={size === 32 ? 20 : 16} color="var(--ui-icon)" />
-      </button>
-      {open && (
-        <Menu
-          label={label}
-          className="top-full right-0 mt-1"
-          items={items.map((it) => ({
-            ...it,
-            onSelect: () => {
-              close()
-              it.onSelect()
-            },
-          }))}
-        />
-      )}
-    </div>
+  useDismiss(ref, at !== null, onClose)
+  if (!at) return null
+  const x = Math.min(at.x, window.innerWidth - 196)
+  const y = Math.min(at.y, window.innerHeight - (items.length * 32 + 16))
+  return createPortal(
+    <div ref={ref} className="[font-synthesis:none] fixed z-[80] antialiased" style={{ left: x, top: y }}>
+      <Menu
+        label={label}
+        className="top-0 left-0"
+        items={items.map((it) => ({
+          ...it,
+          onSelect: () => {
+            onClose()
+            it.onSelect()
+          },
+        }))}
+      />
+    </div>,
+    document.body,
   )
 }
 
-/* ---------- Header ---------- */
+function useRowMenu() {
+  const [at, setAt] = useState<MenuAt>(null)
+  const close = useCallback(() => setAt(null), [])
+  const onContextMenu = (e: MouseEvent) => {
+    e.preventDefault()
+    setAt({ x: e.clientX, y: e.clientY })
+  }
+  const openFrom = (e: MouseEvent<HTMLElement>) => {
+    e.stopPropagation()
+    const r = e.currentTarget.getBoundingClientRect()
+    setAt((cur) => (cur ? null : { x: r.left, y: r.bottom + 4 }))
+  }
+  return { at, close, onContextMenu, openFrom }
+}
 
-function ContentsHeader({ searching, onToggleSearch }: { searching: boolean; onToggleSearch: () => void }) {
-  const hasReports = useApp((s) => s.reports.length > 0)
-  const hasPlots = useApp((s) => s.plots.length > 0)
-  const generating = useApp((s) => s.analysis.stage === 'generating')
-  const { rerunLastReport, startDrawing } = useApp.getState()
+/** ⋯ shown on row hover / focus, in place of the row's right-hand detail. */
+function MoreButton({ label, onClick }: { label: string; onClick: (e: MouseEvent<HTMLElement>) => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-haspopup="menu"
+      onClick={onClick}
+      className="hidden group-hover/row:flex group-focus-within/row:flex items-center justify-center size-6 rounded-md shrink-0 cursor-pointer hover:bg-black/5"
+    >
+      <MoreIcon size={16} color="var(--ui-icon)" />
+    </button>
+  )
+}
 
-  const more: MenuItem[] = [
-    { label: 'Rename project', onSelect: startProjectRename },
-    // Mock, like the report's Export: no export backend yet; prints the page.
-    ...(hasReports ? [{ label: 'Export all reports', onSelect: () => window.print() }] : []),
+const ROW = 'group/row relative flex items-center h-8 rounded-md'
+const rowState = (selected: boolean) => (selected ? ACTIVE_TILE : 'hover:bg-ui-track')
+
+/** "just now" / "4 min ago" / "3 h ago" / "12 Nov". */
+function ago(t: number) {
+  const m = Math.floor((Date.now() - t) / 60_000)
+  if (m < 1) return 'just now'
+  if (m < 60) return `${m} min ago`
+  if (m < 24 * 60) return `${Math.floor(m / 60)} h ago`
+  return new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+}
+
+/* ---------- Collapsible section ---------- */
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(true)
+  return (
+    <section aria-label={title} className="flex flex-col px-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center h-8 pl-1 pr-2 gap-1.5 rounded-md text-left cursor-pointer hover:bg-ui-track"
+      >
+        <SmallChevronIcon size={12} className={`transition-transform duration-150 ${open ? '' : '-rotate-90'}`} />
+        <span className="font-medium text-ui-fg text-[13px]/4">{title}</span>
+      </button>
+      {open && <div className="flex flex-col">{children}</div>}
+    </section>
+  )
+}
+
+function Empty({ children }: { children: ReactNode }) {
+  return <p className="py-3 px-3 text-center text-ui-fg-muted text-[13px]/5">{children}</p>
+}
+
+/* ---------- Reports ---------- */
+
+function ReportRow({ report }: { report: Report }) {
+  const selected = useApp((s) => s.selectedReportId === report.id)
+  const { openReport, deleteReport } = useApp.getState()
+  const menu = useRowMenu()
+  const generating = report.status === 'generating'
+  const chip = VERDICT_CHIP[verdictLevel(report.queue)]
+  const title = reportTitle(report)
+  const edited = report.editedAt ? `Edited ${ago(report.editedAt)}` : null
+
+  const items: MenuItem[] = [
+    { label: 'Open', onSelect: () => openReport(report.id) },
+    { label: 'Download PDF', onSelect: () => void downloadReportPdf(report.id) },
+    { label: 'Edit', onSelect: () => openReport(report.id, 'edit') },
+    {
+      label: 'Delete report',
+      onSelect: () => {
+        if (window.confirm(`Delete the report for ${report.plotName}?`)) deleteReport(report.id)
+      },
+    },
   ]
 
   return (
-    <div className="flex items-center h-12 pl-4 pr-2 gap-0.5 shrink-0 border-b border-b-ui-border">
-      <h2 className="grow min-w-0 truncate font-medium text-ui-fg text-[15px]/5">Map contents</h2>
-      {hasReports && !generating && (
-        <IconButton label="Re-run last report" onClick={rerunLastReport}>
-          <RefreshIcon color="var(--ui-icon)" />
-        </IconButton>
-      )}
-      {hasPlots && (
-        <IconButton label={searching ? 'Close search' : 'Search plots'} onClick={onToggleSearch} pressed={searching}>
-          <SearchIcon size={20} color="var(--ui-icon)" />
-        </IconButton>
-      )}
-      <IconButton label="New plot" onClick={startDrawing}>
-        <PlusIcon size={20} color="var(--ui-icon)" />
-      </IconButton>
-      <MoreMenu label="More" items={more} />
-    </div>
-  )
-}
-
-/* ---------- Reports row ---------- */
-
-function ReportsRow() {
-  const reports = useApp((s) => s.reports)
-  const generating = useApp((s) => s.analysis.stage === 'generating')
-  const resolved = useApp((s) => s.analysis.resolved)
-  const total = useApp((s) => s.analysis.queue.length)
-  const openReport = useApp((s) => s.openReport)
-  const n = reports.length
-  // With a single report, "See all" goes straight to it.
-  const open = () => openReport(n === 1 ? reports[0].id : null)
-
-  return (
-    <div className="relative shrink-0 border-b border-b-ui-border">
-      <button type="button" onClick={open} className="flex items-center w-full h-14 pl-4 pr-3 gap-3 text-left cursor-pointer hover:bg-ui-track">
-        <span className="flex items-center justify-center size-8 rounded-lg shrink-0 bg-ui-surface-raised shadow-ui-active">
-          <DrawPlotIcon size={20} color="var(--ui-icon)" />
-        </span>
-        <span className="flex flex-col grow min-w-0">
-          <span className="font-medium text-ui-fg text-[13px]/4.5">Reports</span>
-          <span className="flex items-center gap-1.5 text-ui-fg-muted text-[11px]/3.5" aria-live="polite">
-            {generating ? (
-              <>
-                <SpinnerIcon size={11} />
-                Generating…
-              </>
-            ) : n > 0 ? (
-              `See all · ${n}`
-            ) : (
-              'See all'
-            )}
-          </span>
-        </span>
-        <ChevronRightIcon size={18} color="var(--ui-fg-muted)" />
+    <div className={`${ROW} ${rowState(selected)}`} onContextMenu={generating ? undefined : menu.onContextMenu}>
+      <button
+        type="button"
+        disabled={generating}
+        aria-current={selected}
+        onClick={() => openReport(report.id)}
+        title={edited ? `${title} · ${edited}` : title}
+        className="flex items-center grow min-w-0 h-full pl-5 pr-2 gap-2 text-left cursor-pointer disabled:cursor-default"
+      >
+        <DocIcon size={16} />
+        <span className={`truncate text-ui-fg text-[13px]/4 ${selected ? 'font-medium' : ''}`}>{title}</span>
       </button>
-      {generating && (
-        <div
-          role="progressbar"
-          aria-label="Report progress"
-          aria-valuemin={0}
-          aria-valuemax={total}
-          aria-valuenow={resolved}
-          className="absolute inset-x-0 -bottom-px h-0.5 bg-ui-track"
-        >
-          <div className="h-full bg-ui-fg transition-[width] duration-500 ease-out" style={{ width: `${total ? Math.round((resolved / total) * 100) : 0}%` }} />
-        </div>
-      )}
+      <div className="flex items-center gap-1.5 pr-1.5 shrink-0" aria-live="polite">
+        {generating ? (
+          <span className="flex items-center gap-1.5 pr-1 text-ui-fg-muted text-[12px]/4">
+            <SpinnerIcon size={12} />
+            Generating…
+          </span>
+        ) : (
+          <>
+            {edited && <span className="hidden group-hover/row:inline text-ui-fg-muted text-[11px]/3.5 whitespace-nowrap">{edited}</span>}
+            <span
+              role="img"
+              title={chip.label}
+              aria-label={chip.label}
+              className="size-2 mx-2 rounded-full shrink-0 group-hover/row:hidden group-focus-within/row:hidden"
+              style={{ backgroundColor: chip.dot }}
+            />
+            <MoreButton label={`${title} options`} onClick={menu.openFrom} />
+          </>
+        )}
+      </div>
+      <RowMenu at={menu.at} label={`${title} options`} items={items} onClose={menu.close} />
     </div>
   )
 }
 
-/* ---------- Plot list ---------- */
+function ReportsList() {
+  const reports = useApp((s) => s.reports)
+  // One row per plot: while a plot is re-running, its new report stands in for the old one.
+  const running = new Set(reports.filter((r) => r.status === 'generating').map((r) => r.plotId))
+  const shown = reports.filter((r) => r.status === 'generating' || !running.has(r.plotId)).sort(byNewest)
+  if (!shown.length) return <Empty>No reports yet</Empty>
+  return (
+    <>
+      {shown.map((r) => (
+        <ReportRow key={r.id} report={r} />
+      ))}
+    </>
+  )
+}
+
+/* ---------- Plots ---------- */
 
 function PlotRow({ plot }: { plot: SavedPlot }) {
   const selected = useApp((s) => s.selectedPlot === plot.id)
-  const { selectSavedPlot, zoomToPlot, renamePlot, deletePlot } = useApp.getState()
+  const generating = useApp((s) => s.analysis.stage === 'generating')
+  const location = useApp((s) => {
+    const p = s.projects[s.activeTabId]
+    return p ? projectLocation(p) : ''
+  })
+  const { selectSavedPlot, zoomToPlot, renamePlot, deletePlot, rerunPlot } = useApp.getState()
+  const [expanded, setExpanded] = useState(false)
   const [renameTick, setRenameTick] = useState(0)
-  const chip = VERDICT_CHIP[plot.verdict ?? 'none']
+  const menu = useRowMenu()
+
+  const items: MenuItem[] = [
+    { label: 'Rename', onSelect: () => setRenameTick((t) => t + 1) },
+    { label: 'Zoom to', onSelect: () => zoomToPlot(plot.id) },
+    ...(generating ? [] : [{ label: 'Re-run analysis', onSelect: () => rerunPlot(plot.id) }]),
+    {
+      label: 'Delete',
+      onSelect: () => {
+        if (window.confirm(`Delete ${plot.name} and its report?`)) deletePlot(plot.id)
+      },
+    },
+  ]
 
   return (
-    <div className={`group/row relative flex items-center h-12 rounded-lg ${selected ? ACTIVE_TILE : 'hover:bg-ui-track'}`}>
-      {/* A div, not a <button>: the name turns into a text field when renaming. */}
-      <div
-        role="button"
-        tabIndex={0}
-        aria-current={selected}
-        onClick={() => selectSavedPlot(plot.id)}
-        onKeyDown={onActivate(() => selectSavedPlot(plot.id))}
-        className="flex items-center grow min-w-0 h-full pl-2 pr-8 gap-2.5 text-left cursor-pointer"
-      >
-        <PlotIcon size={18} color="var(--ui-icon)" />
-        <span className="flex flex-col grow min-w-0">
-          <span className={`flex min-w-0 text-ui-fg text-[13px]/4.5 ${selected ? 'font-medium' : ''}`}>
-            <InlineName value={plot.name} onRename={(name) => renamePlot(plot.id, name)} editOnDoubleClick={false} editTick={renameTick} />
+    <div className="flex flex-col">
+      <div className={`${ROW} ${rowState(selected)}`} onContextMenu={menu.onContextMenu}>
+        <button
+          type="button"
+          aria-label={expanded ? `Hide ${plot.name} details` : `Show ${plot.name} details`}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+          className="flex items-center justify-center w-4 h-6 ml-1 shrink-0 rounded cursor-pointer hover:bg-black/5"
+        >
+          <SmallChevronIcon size={12} className={`transition-transform duration-150 ${expanded ? '' : '-rotate-90'}`} />
+        </button>
+        {/* A div, not a <button>: the name turns into a text field when renaming. */}
+        <div
+          role="button"
+          tabIndex={0}
+          aria-current={selected}
+          onClick={() => selectSavedPlot(plot.id)}
+          onKeyDown={onActivate(() => selectSavedPlot(plot.id))}
+          className="flex items-center grow min-w-0 h-full pl-1.5 pr-2 gap-2 text-left cursor-pointer"
+        >
+          <HexagonIcon size={16} />
+          <span className={`flex min-w-0 text-ui-fg text-[13px]/4 ${selected ? 'font-medium' : ''}`}>
+            <InlineName value={plot.name} onRename={(name) => renamePlot(plot.id, name)} editTick={renameTick} />
           </span>
-          <span className="text-ui-fg-muted text-[11px]/3.5">{formatArea(plot.area)}</span>
-        </span>
-        <span role="img" title={chip.label} aria-label={chip.label} className="size-2 rounded-full shrink-0" style={{ backgroundColor: chip.dot }} />
+        </div>
+        <div className="flex items-center pr-1.5 shrink-0">
+          <span className="px-1 text-ui-fg-muted text-[12px]/4 whitespace-nowrap group-hover/row:hidden group-focus-within/row:hidden">{formatArea(plot.area)}</span>
+          <MoreButton label={`${plot.name} options`} onClick={menu.openFrom} />
+        </div>
+        <RowMenu at={menu.at} label={`${plot.name} options`} items={items} onClose={menu.close} />
       </div>
-      <div className="absolute right-1 top-1/2 -translate-y-1/2">
-        <MoreMenu
-          label={`${plot.name} options`}
-          size={24}
-          items={[
-            { label: 'Rename', onSelect: () => setRenameTick((t) => t + 1) },
-            { label: 'Zoom to', onSelect: () => zoomToPlot(plot.id) },
-            {
-              label: 'Delete',
-              onSelect: () => {
-                if (window.confirm(`Delete ${plot.name} and its reports?`)) deletePlot(plot.id)
-              },
-            },
-          ]}
-        />
-      </div>
+      {expanded && (
+        <dl className="flex flex-col pl-[50px] pr-3 pt-0.5 pb-1.5 gap-0.5 text-ui-fg-muted text-[12px]/4">
+          <div className="flex gap-1.5">
+            <dt className="sr-only">Area</dt>
+            <dd>{formatArea(plot.area)}</dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="sr-only">Location</dt>
+            <dd className="truncate">{location}</dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="sr-only">Created</dt>
+            <dd>{new Date(plot.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</dd>
+          </div>
+        </dl>
+      )}
     </div>
   )
 }
 
-function PlotList({ query }: { query: string }) {
+function PlotsList() {
   const plots = useApp((s) => s.plots)
-  const q = query.trim().toLowerCase()
-  const shown = q ? plots.filter((p) => p.name.toLowerCase().includes(q)) : plots
-  if (!plots.length) return null
-  return (
-    <div className="flex flex-col py-2 px-2">
-      <div className="h-7 flex items-center px-2 font-[550] text-ui-fg-muted text-[11px]/3.5">Plots</div>
-      {shown.map((p) => (
-        <PlotRow key={p.id} plot={p} />
-      ))}
-      {shown.length === 0 && <div className="py-4 px-2 text-ui-fg-muted text-[12px]/4">No plots match “{query.trim()}”.</div>}
-    </div>
-  )
-}
-
-/* ---------- Empty state ---------- */
-
-/** House on a plot outline with a dashed map pin above it (greys only). */
-function EmptyIllustration() {
-  return (
-    <svg width="140" height="112" viewBox="0 0 140 112" fill="none" aria-hidden="true">
-      {/* Plot outline, in perspective */}
-      <path d="M18 80 L70 62 L124 78 L72 100 Z" fill="#EAEAEA" stroke="#C4C4C4" strokeWidth="1.5" strokeLinejoin="round" />
-      {/* House */}
-      <path d="M56 84 V68 L70 58 L84 68 V84" fill="#FFFFFF" stroke="#8C8C8C" strokeWidth="1.5" strokeLinejoin="round" />
-      <path d="M52 71 L70 56 L88 71" stroke="#8C8C8C" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M66 84 V75 H74 V84" stroke="#8C8C8C" strokeWidth="1.5" strokeLinejoin="round" />
-      {/* Dashed map pin above */}
-      <path
-        d="M70 44 C70 44 58 31 58 22 A12 12 0 0 1 82 22 C82 31 70 44 70 44 Z"
-        stroke="#A8A8A8"
-        strokeWidth="1.5"
-        strokeDasharray="3 3"
-        strokeLinejoin="round"
-      />
-      <circle cx="70" cy="22" r="4" stroke="#A8A8A8" strokeWidth="1.5" />
-      <path d="M70 47 V52" stroke="#C4C4C4" strokeWidth="1.5" strokeDasharray="2 3" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function EmptyState() {
-  const startDrawing = useApp((s) => s.startDrawing)
-  return (
-    <div className="flex flex-col items-center justify-center grow px-8 pb-16 gap-3 text-center">
-      <EmptyIllustration />
-      <div className="flex flex-col gap-1">
-        <p className="text-ui-fg-muted text-[14px]/5">No reports yet</p>
-        <p className="text-ui-fg-muted text-[12px]/4">Draw a plot with the hexagon tool to generate your first report.</p>
-      </div>
-      <button
-        type="button"
-        onClick={startDrawing}
-        className="h-8 flex items-center gap-1.5 px-3 rounded-lg bg-ui-surface-raised shadow-ui-active font-medium text-ui-fg text-xs/4 cursor-pointer hover:bg-white"
-      >
-        <DrawPlotIcon size={16} color="var(--ui-icon)" />
-        Draw plot
-      </button>
-    </div>
-  )
-}
-
-/* ---------- View A · Map contents ---------- */
-
-function ContentsView() {
-  const empty = useApp((s) => s.plots.length === 0 && s.reports.length === 0)
-  const [searching, setSearching] = useState(false)
-  const [query, setQuery] = useState('')
-  const toggleSearch = () => {
-    setSearching((v) => !v)
-    setQuery('')
-  }
-
+  if (!plots.length) return <Empty>Draw a plot with the hexagon tool</Empty>
   return (
     <>
-      <ContentsHeader searching={searching} onToggleSearch={toggleSearch} />
-      {empty ? (
-        <EmptyState />
-      ) : (
-        <div className="min-h-0 grow overflow-y-auto">
-          <ReportsRow />
-          {searching && (
-            <div className="flex items-center gap-2 mx-3 mt-3 h-8 px-2.5 rounded-lg bg-ui-surface-raised shadow-ui-active">
-              <SearchIcon size={14} color="var(--ui-fg-muted)" />
-              <input
-                autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    toggleSearch()
-                  }
-                }}
-                placeholder="Filter plots"
-                aria-label="Filter plots"
-                className="grow min-w-0 bg-transparent outline-none text-ui-fg text-xs/4 placeholder:text-ui-fg-muted"
-              />
-              {query && (
-                <button type="button" aria-label="Clear filter" onClick={() => setQuery('')} className="flex p-1 -m-1 rounded cursor-pointer hover:bg-ui-track">
-                  <CloseIcon size={10} color="var(--ui-fg-muted)" />
-                </button>
-              )}
-            </div>
-          )}
-          <PlotList query={query} />
-        </div>
-      )}
+      {plots.map((p) => (
+        <PlotRow key={p.id} plot={p} />
+      ))}
     </>
   )
 }
@@ -319,16 +278,14 @@ function ContentsView() {
 /* ---------- Left column ---------- */
 
 /**
- * The one left column (like Google Earth's "Map contents"): project header, then either the
- * plot list or the reports. Always mounted; slides with a transform only (fixed 300px content,
- * so nothing reflows), and is inert while closed. The map's padding eases with the same timing
- * (MapView), so the map does not jump.
+ * The one left column: project header, then two collapsible sections, Reports (one per plot)
+ * and Plots. Always mounted; slides with a transform only (fixed 300px content, so nothing
+ * reflows), and is inert while closed. The map's padding eases with the same timing (MapView).
  */
 export function LeftPanel({ open }: { open: boolean }) {
-  const view = useApp((s) => s.leftView)
   return (
     <aside
-      aria-label="Map contents"
+      aria-label="Reports and plots"
       aria-hidden={!open}
       inert={!open}
       className="[font-synthesis:none] fixed z-40 inset-y-0 left-0 overflow-hidden bg-ui-surface border-r border-r-ui-border antialiased text-xs/4 will-change-transform motion-reduce:transition-none!"
@@ -346,7 +303,15 @@ export function LeftPanel({ open }: { open: boolean }) {
         <div className="border-b border-b-ui-border pb-3 shrink-0">
           <ProjectHeader variant="column" />
         </div>
-        {view === 'reports' ? <ReportsView /> : <ContentsView />}
+        <div className="min-h-0 grow overflow-y-auto py-2">
+          <Section title="Reports">
+            <ReportsList />
+          </Section>
+          <div className="h-px my-2 bg-ui-border" />
+          <Section title="Plots">
+            <PlotsList />
+          </Section>
+        </div>
       </div>
     </aside>
   )

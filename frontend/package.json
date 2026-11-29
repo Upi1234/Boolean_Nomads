@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@react-pdf/renderer": "^4.9.2",
     "@turf/turf": "^7.4.0",
     "maplibre-gl": "^6.20.0",
     "react": "^19.3.1",

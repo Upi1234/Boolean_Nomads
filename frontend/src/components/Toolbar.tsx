@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
-import { isTyping, useApp, type ToolId, type ToolModes, type View } from '../store'
+import { isTyping, useApp, type ToolId, type ToolModes } from '../store'
 import {
   CaretIcon,
   CommentIcon,
   DrawPlotIcon,
-  GlobeIcon,
-  MapIcon,
   MeasureIcon,
   NoteIcon,
   SelectIcon,
@@ -45,16 +43,10 @@ const MENUS: { [K in MenuTool]: { mode: ToolModes[K]; label: string; shortcut?: 
 
 const hasMenu = (id: ToolId): id is MenuTool => id in MENUS
 
-const VIEWS: { id: View; label: string; icon: IconC }[] = [
-  { id: 'map', label: 'Map', icon: MapIcon },
-  { id: 'satellite', label: 'Satellite', icon: GlobeIcon },
-]
-
 export function Toolbar() {
   const tool = useApp((s) => s.tool)
   const toolModes = useApp((s) => s.toolModes)
-  const view = useApp((s) => s.view)
-  const { setTool, setToolMode, setView } = useApp.getState()
+  const { setTool, setToolMode } = useApp.getState()
   const [openMenu, setOpenMenu] = useState<MenuTool | null>(null)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -136,33 +128,6 @@ export function Toolbar() {
                 <CaretIcon />
               </button>
               {openMenu === id && <Menu label={`${label} options`} items={menuItems(id)} className="bottom-full left-0 mb-3" />}
-            </div>
-          )
-        })}
-      </div>
-
-      {/* Divider */}
-      <div className="w-px self-stretch shrink-0 bg-ui-divider -my-2" />
-
-      {/* View switch */}
-      <div role="radiogroup" aria-label="Map view" className="flex items-center p-0.5 rounded-lg gap-0.5 bg-ui-track">
-        {VIEWS.map(({ id, label, icon: Icon }) => {
-          const active = view === id
-          return (
-            <div key={id} className="relative group">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={active}
-                aria-label={label}
-                onClick={() => setView(id)}
-                className={`w-8 h-7 flex items-center justify-center rounded-md shrink-0 cursor-pointer ${
-                  active ? ACTIVE_TILE : ''
-                }`}
-              >
-                <Icon color={active ? 'var(--ui-fg)' : 'var(--ui-fg-muted)'} />
-              </button>
-              <Tooltip label={label} hidden={openMenu !== null} />
             </div>
           )
         })}

@@ -1,11 +1,11 @@
-import { useEffect, type CSSProperties } from 'react'
+import { Suspense, lazy, useEffect, type CSSProperties } from 'react'
 import { DASHBOARD, useApp } from './store'
 import { MapView } from './components/MapView'
 import { TopLeftBar } from './components/TopLeftBar'
 import { TopRightBar } from './components/TopRightBar'
 import { LeftPanel } from './components/LeftPanel'
 import { Toolbar } from './components/Toolbar'
-import { HelpButton } from './components/HelpButton'
+import { BasemapSwitcher } from './components/BasemapSwitcher'
 import { SearchPanel } from './components/SearchBox'
 import { CoverageBanner } from './components/CoverageBanner'
 import { AnalysisFlow } from './components/analysis/AnalysisFlow'
@@ -14,11 +14,15 @@ import { Dashboard } from './components/Dashboard'
 import { useHashRoute } from './lib/route'
 import { LEFT_PANEL_W } from './lib/mapHandle'
 
+// The report viewer pulls in the PDF library: loaded the first time a report is opened.
+const ReportViewer = lazy(() => import('./components/report/ReportViewer'))
+
 export default function App() {
   const onDashboard = useApp((s) => s.activeTabId === DASHBOARD)
   // One left column: map contents and the reports both live in it.
   const leftOpen = useApp((s) => s.leftOpen) && !onDashboard
   const mapLeft = leftOpen ? LEFT_PANEL_W : 0
+  const viewerOpen = useApp((s) => s.viewer !== null) && !onDashboard
 
   useHashRoute()
 
@@ -67,10 +71,17 @@ export default function App() {
 
             <TopRightBar />
             <Toolbar />
-            <HelpButton />
+            <BasemapSwitcher />
           </>
         )}
       </div>
+
+      {/* Outside the transformed box above, so the modal covers the whole window. */}
+      {viewerOpen && (
+        <Suspense fallback={null}>
+          <ReportViewer />
+        </Suspense>
+      )}
     </>
   )
 }

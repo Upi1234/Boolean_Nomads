@@ -1,8 +1,17 @@
 import { useApp } from '../../store'
-import { RESULTS, charById } from '../../data/analysis'
+import { RESULTS, charById, type ResultStatus } from '../../data/analysis'
+import { STATUS_STYLE } from '../../data/reportData'
 import { FLOAT } from '../ui'
 import { BubbleIcon, CharIcon, CloseIcon, InfoIcon, StarIcon } from './icons'
-import { StatusBadge } from './ReportsView'
+
+function StatusBadge({ status }: { status: ResultStatus }) {
+  const b = STATUS_STYLE[status]
+  return (
+    <span className="inline-block shrink-0 py-0.75 px-2 rounded-[5px] font-semibold text-[11px]/3.5" style={{ backgroundColor: b.bg, color: b.fg }}>
+      {b.label}
+    </span>
+  )
+}
 
 /** Board 4 · Detail panel for the selected characteristic (340px, right). */
 export function DetailPanel() {
@@ -40,7 +49,7 @@ export function DetailPanel() {
             <div className="tracking-[-0.02em] font-bold text-black text-[32px]/9">{r.metric}</div>
             <div className="text-ui-fg-secondary text-xs/4">{r.metricCaption}</div>
           </div>
-          <StatusBadge status={r.status} size="lg" />
+          <StatusBadge status={r.status} />
         </div>
 
         <div className="flex flex-col p-3 rounded-[10px] gap-1.5 bg-white">

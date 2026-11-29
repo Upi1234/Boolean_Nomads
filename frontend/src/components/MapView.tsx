@@ -201,13 +201,14 @@ export function MapView() {
       maxPitch: 0,
       // Added below, so search attributions can be swapped in later.
       attributionControl: false,
+      // Lets the report take a snapshot of the plot (lib/snapshot.ts).
+      canvasContextAttributes: { preserveDrawingBuffer: true },
     })
     mapRef.current = m
     mapHandle.current = m
     setMap(m)
     disableRotation(m)
 
-    m.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left')
     m.on('zoom', () => useApp.getState().setMapZoom(m.getZoom()))
     m.on('moveend', () => useApp.getState().setMapCenter(m.getCenter().toArray()))
 

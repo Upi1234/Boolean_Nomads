@@ -4,6 +4,7 @@ import { DefinePlotCard } from './DefinePlotCard'
 import { StartAnalysisCard } from './StartAnalysisCard'
 import { ConfigurePanel } from './ConfigurePanel'
 import { DetailPanel } from './DetailPanel'
+import { capturePlotSnapshot } from '../../lib/snapshot'
 
 /** One card resolves every ~700 ms (mock data); results open a beat after the last. */
 const RESOLVE_MS = 700
@@ -20,7 +21,12 @@ export function AnalysisFlow() {
     if (stage !== 'generating') return
     const { resolveNext, finishReport } = useApp.getState()
     if (resolved >= total) {
-      const t = setTimeout(finishReport, RESULTS_DELAY_MS)
+      const t = setTimeout(() => {
+        const { reportId, vertices } = useApp.getState().analysis
+        finishReport()
+        // Map snapshot for the report's cover, once the plot is drawn as a result.
+        if (reportId) void capturePlotSnapshot(vertices).then((url) => useApp.getState().setReportSnapshot(reportId, url))
+      }, RESULTS_DELAY_MS)
       return () => clearTimeout(t)
     }
     const t = setTimeout(resolveNext, RESOLVE_MS)

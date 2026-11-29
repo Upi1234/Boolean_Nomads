@@ -204,8 +204,7 @@ body {
    out from under it with the same timing. --map-left is set in App.tsx. */
 .maplibregl-ctrl-bottom-left {
   transform: translateX(var(--map-left, 0px));
-  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
-}
+  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);}
 
 /* Spinner for "Generating…" rows. */
 @keyframes sv-spin {

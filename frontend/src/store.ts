@@ -9,6 +9,7 @@ import { LEFT_PANEL_W, START_ZOOM, flyToPlace, mapHandle } from './lib/mapHandle
 import { area as turfArea, bbox } from '@turf/turf'
 import {
   ANALYSIS_ORDER,
+  DEFAULT_SELECTED,
   plotPolygon,
   verdictLevel,
   type CharacteristicId,
@@ -106,7 +107,36 @@ export interface SavedPlot {
   createdAt: number
 }
 
-/** One run of the analysis on a plot. */
+/** What the team can change in a report document. The analysis values stay read-only. */
+export interface ReportEdits {
+  /** null: the default title (plot name). */
+  title: string | null
+  intro: string
+  notes: string
+  /** A note under a characteristic's section. */
+  charNotes: Partial<Record<CharacteristicId, string>>
+  /** Characteristics left out of the PDF. */
+  hidden: CharacteristicId[]
+  charts: { slope: boolean; elevation: boolean; utilities: boolean }
+}
+
+export const emptyEdits = (): ReportEdits => ({
+  title: null,
+  intro: '',
+  notes: '',
+  charNotes: {},
+  hidden: [],
+  charts: { slope: true, elevation: true, utilities: true },
+})
+
+/** The building intent chosen in the configure step, kept with the report. */
+export interface ReportIntent {
+  intent: IntentId | null
+  floors: Floors | null
+  footprint: number | null
+}
+
+/** The analysis of a plot. One report per plot: re-running replaces it. */
 export interface Report {
   id: string
   plotId: string
@@ -116,16 +146,23 @@ export interface Report {
   queue: CharacteristicId[]
   startedAt: number
   status: 'generating' | 'done'
+  intent?: ReportIntent
+  /** JPEG data URL of the map around the plot, taken when the report finished. */
+  snapshot?: string | null
+  edits?: ReportEdits
+  editedAt?: number | null
 }
-
-/** Left column views: "Map contents" (plots) or "Reports". */
-export type LeftView = 'contents' | 'reports'
 
 export interface LeftColumn {
   open: boolean
-  view: LeftView
-  /** Report opened in the Reports view; null shows the list of reports. */
+  /** Selected report row. */
   reportId: string | null
+}
+
+/** The report document viewer (modal). */
+export interface ReportViewerState {
+  reportId: string
+  mode: 'view' | 'edit'
 }
 
 const freshAnalysis = (): Analysis => ({
@@ -226,7 +263,7 @@ function makeProject(name: string, init: Partial<Project> = {}): Project {
     tool: 'select',
     plots: [],
     reports: [],
-    left: { open: false, view: 'contents', reportId: null },
+    left: { open: false, reportId: null },
     ...init,
   }
 }
@@ -237,7 +274,7 @@ function normalize(p: Project): Project {
   const analysis: Analysis = { ...freshAnalysis(), ...p.analysis }
   // Intents saved before the house-type cards (house / extension / agricultural) start empty.
   if (analysis.intent && !INTENTS.some((i) => i.id === analysis.intent)) analysis.intent = null
-  const left: LeftColumn = p.left ?? { open: false, view: 'contents', reportId: null }
+  const left: LeftColumn = { open: p.left?.open ?? false, reportId: p.left?.reportId ?? null }
   if (p.reports) return { ...p, analysis, plots: p.plots ?? [], left }
   const done = analysis.queue.length > 0 && analysis.resolved >= analysis.queue.length && analysis.vertices.length >= 3
   if (!done) return { ...p, analysis, plots: [], reports: [], left }
@@ -304,8 +341,8 @@ function workspaceOf(p: Project) {
     plots: p.plots,
     reports: p.reports,
     leftOpen: p.left.open,
-    leftView: p.left.view,
     selectedReportId: p.left.reportId,
+    viewer: null,
     // A fresh object, so MapView jumps even when two projects share a view.
     restoreView: { ...p.mapView },
   }
@@ -332,7 +369,7 @@ function saveActive(s: AppState): Partial<AppState> {
     tool: s.tool,
     plots: s.plots,
     reports: s.reports,
-    left: { open: s.leftOpen, view: s.leftView, reportId: s.selectedReportId },
+    left: { open: s.leftOpen, reportId: s.selectedReportId },
   }
   return { projects: { ...s.projects, [p.id]: next } }
 }
@@ -372,8 +409,9 @@ interface AppState {
 
   /** Left column open (per project tab). */
   leftOpen: boolean
-  leftView: LeftView
   selectedReportId: string | null
+  /** Report document open in the viewer modal (not persisted). */
+  viewer: ReportViewerState | null
   /** The active project's saved plots and reports (live copies, saved like the rest). */
   plots: SavedPlot[]
   reports: Report[]
@@ -417,11 +455,16 @@ interface AppState {
 
   setLeftOpen: (open: boolean) => void
   toggleLeft: () => void
-  setLeftView: (view: LeftView) => void
-  /** Opens a report in the Reports view (null: back to the list of reports). */
-  openReport: (id: string | null) => void
-  /** Header refresh: runs the latest report again on its plot. */
-  rerunLastReport: () => void
+  /** Opens a report's document in the viewer (and shows the report on the map). */
+  openReport: (id: string, mode?: ReportViewerState['mode']) => void
+  setViewerMode: (mode: ReportViewerState['mode']) => void
+  closeViewer: () => void
+  /** Saves the editable parts of a report (title, notes, visibility, charts). */
+  updateReportEdits: (id: string, edits: ReportEdits) => void
+  setReportSnapshot: (id: string, snapshot: string | null) => void
+  deleteReport: (id: string) => void
+  /** Runs the analysis again on a saved plot (asks before replacing its report). */
+  rerunPlot: (plotId: string) => void
   /** Selects a saved plot, shows its latest report on the map and flies to it. */
   selectSavedPlot: (id: string) => void
   zoomToPlot: (id: string) => void
@@ -476,6 +519,28 @@ export const useApp = create<AppState>()(
   persist(
     (set, get) => {
       const closeStartCard = () => set((s) => (s.analysis.stage === 'start' ? { analysis: { ...s.analysis, stage: null } } : {}))
+
+      /** A finished report becomes what the map shows (unless another flow step is open). */
+      const showReportOnMap = (r: Report) => {
+        const stage = get().analysis.stage
+        if (r.status !== 'done' || stage === 'generating' || stage === 'drawing' || stage === 'configure') return
+        set((s) => ({
+          analysis: {
+            ...s.analysis,
+            stage: 'results',
+            vertices: r.vertices,
+            closed: true,
+            queue: r.queue,
+            selected: r.queue,
+            resolved: r.queue.length,
+            startedAt: r.startedAt,
+            plotId: r.plotId,
+            reportId: r.id,
+            selectedResultId: null,
+            layerVisible: false,
+          },
+        }))
+      }
 
       return {
         projects: { [SEED.id]: SEED },
@@ -589,39 +654,49 @@ export const useApp = create<AppState>()(
 
         setLeftOpen: (leftOpen) => set({ leftOpen }),
         toggleLeft: () => set((s) => ({ leftOpen: !s.leftOpen })),
-        setLeftView: (leftView) => set({ leftView }),
-
-        openReport: (id) => {
-          const s = get()
-          const r = id ? s.reports.find((x) => x.id === id) : null
-          if (!r) return set({ leftView: 'reports', selectedReportId: null })
-          set({ leftOpen: true, leftView: 'reports', selectedReportId: r.id, selectedPlot: r.plotId })
-          // A finished report becomes what the map and the detail panel show.
-          if (r.status === 'done' && s.analysis.stage !== 'generating') {
-            set((s2) => ({
-              analysis: {
-                ...s2.analysis,
-                stage: 'results',
-                vertices: r.vertices,
-                closed: true,
-                queue: r.queue,
-                selected: r.queue,
-                resolved: r.queue.length,
-                startedAt: r.startedAt,
-                plotId: r.plotId,
-                reportId: r.id,
-                selectedResultId: null,
-                layerVisible: false,
-              },
-            }))
-          }
+        openReport: (id, mode = 'view') => {
+          const r = get().reports.find((x) => x.id === id)
+          if (!r) return
+          set({ selectedReportId: r.id, selectedPlot: r.plotId, viewer: r.status === 'done' ? { reportId: r.id, mode } : null })
+          showReportOnMap(r)
         },
 
-        rerunLastReport: () => {
+        setViewerMode: (mode) => set((s) => (s.viewer ? { viewer: { ...s.viewer, mode } } : {})),
+        closeViewer: () => set({ viewer: null }),
+
+        updateReportEdits: (id, edits) =>
+          set((s) => ({ reports: s.reports.map((r) => (r.id === id ? { ...r, edits, editedAt: Date.now() } : r)) })),
+
+        setReportSnapshot: (id, snapshot) => set((s) => ({ reports: s.reports.map((r) => (r.id === id ? { ...r, snapshot } : r)) })),
+
+        deleteReport: (id) =>
+          set((s) => {
+            const r = s.reports.find((x) => x.id === id)
+            if (!r) return {}
+            return {
+              reports: s.reports.filter((x) => x.id !== id),
+              plots: s.plots.map((p) => (p.id === r.plotId ? { ...p, verdict: null } : p)),
+              selectedReportId: s.selectedReportId === id ? null : s.selectedReportId,
+              viewer: s.viewer?.reportId === id ? null : s.viewer,
+            }
+          }),
+
+        rerunPlot: (plotId) => {
           const s = get()
-          const r = [...s.reports].sort(byNewest)[0]
-          if (!r || s.analysis.stage === 'generating') return
-          set((s2) => ({ analysis: { ...s2.analysis, vertices: r.vertices, closed: true, plotId: r.plotId, selected: r.queue } }))
+          const plot = s.plots.find((p) => p.id === plotId)
+          if (!plot || s.analysis.stage === 'generating') return
+          const last = s.reports.find((r) => r.plotId === plotId)
+          set((s2) => ({
+            viewer: null,
+            analysis: {
+              ...s2.analysis,
+              vertices: plot.vertices,
+              closed: true,
+              plotId,
+              selected: last?.queue ?? DEFAULT_SELECTED,
+              ...(last?.intent ?? {}),
+            },
+          }))
           get().generateReport()
         },
 
@@ -630,12 +705,8 @@ export const useApp = create<AppState>()(
           const latest = s.reports.filter((r) => r.plotId === id && r.status === 'done').sort(byNewest)[0]
           set({ selectedPlot: id })
           const busy = s.analysis.stage === 'generating' || s.analysis.stage === 'drawing' || s.analysis.stage === 'configure'
-          if (latest && !busy) {
-            // Shows the plot's latest report on the map, but stays on the plot list.
-            const { leftView, selectedReportId } = s
-            get().openReport(latest.id)
-            set({ leftView, selectedReportId })
-          }
+          // Shows the plot's report on the map.
+          if (latest && !busy) showReportOnMap(latest)
           get().zoomToPlot(id)
         },
 
@@ -662,6 +733,7 @@ export const useApp = create<AppState>()(
               plots: s.plots.filter((p) => p.id !== id),
               reports: s.reports.filter((r) => r.plotId !== id),
               selectedReportId: s.selectedReportId && gone.has(s.selectedReportId) ? null : s.selectedReportId,
+              viewer: s.viewer && gone.has(s.viewer.reportId) ? null : s.viewer,
               selectedPlot: s.selectedPlot === id ? '' : s.selectedPlot,
               ...(onThisPlot ? { tool: 'select' as ToolId, analysis: { ...freshAnalysis(), starred: s.analysis.starred } } : {}),
             }
@@ -791,8 +863,13 @@ export const useApp = create<AppState>()(
         setFloors: (floors) => set((s) => ({ analysis: { ...s.analysis, floors } })),
         setFootprint: (footprint) => set((s) => ({ analysis: { ...s.analysis, footprint } })),
 
-        // Opens the left column on the Reports view, in the generating state.
-        generateReport: () =>
+        // Opens the left column; the plot's report row shows "Generating…". One report per plot:
+        // the existing one is replaced when the new run finishes (and kept if it is cancelled).
+        generateReport: () => {
+          const s0 = get()
+          const saved0 = s0.analysis.plotId ? s0.plots.find((p) => p.id === s0.analysis.plotId) : undefined
+          const previous = saved0 ? s0.reports.find((r) => r.plotId === saved0.id && r.status === 'done') : undefined
+          if (saved0 && previous && !window.confirm(`Replace the existing report for ${saved0.name}?`)) return
           set((s) => {
             const a = s.analysis
             const queue = ANALYSIS_ORDER.filter((id) => a.selected.includes(id))
@@ -808,13 +885,17 @@ export const useApp = create<AppState>()(
               queue,
               startedAt: Date.now(),
               status: 'generating',
+              intent: { intent: a.intent, floors: a.floors, footprint: a.footprint },
+              // The team's notes and choices carry over to the new run.
+              edits: previous?.edits,
+              editedAt: previous?.editedAt ?? null,
             }
             return {
               leftOpen: true,
-              leftView: 'reports',
+              viewer: null,
               selectedReportId: report.id,
               selectedPlot: plotId,
-              reports: [...s.reports, report],
+              reports: [...s.reports.filter((r) => r.status === 'done'), report],
               analysis: {
                 ...a,
                 stage: 'generating',
@@ -827,7 +908,8 @@ export const useApp = create<AppState>()(
                 reportId: report.id,
               },
             }
-          }),
+          })
+        },
 
         resolveNext: () =>
           set((s) => ({ analysis: { ...s.analysis, resolved: Math.min(s.analysis.queue.length, s.analysis.resolved + 1) } })),
@@ -846,7 +928,11 @@ export const useApp = create<AppState>()(
               : { id: r.plotId, name: r.plotName, vertices: r.vertices, area: m2, verdict, createdAt: Date.now() }
             return {
               analysis: { ...a, stage: 'results' },
-              reports: s.reports.map((x) => (x.id === r.id ? { ...x, status: 'done' as const } : x)),
+              // Replaces the plot's previous report.
+              reports: s.reports
+                .filter((x) => x.plotId !== r.plotId || x.id === r.id)
+                .map((x) => (x.id === r.id ? { ...x, status: 'done' as const } : x)),
+              selectedReportId: r.id,
               plots: existing ? s.plots.map((p) => (p.id === plot.id ? plot : p)) : [...s.plots, plot],
             }
           }),
@@ -929,7 +1015,6 @@ useApp.subscribe((s, prev) => {
     s.plots !== prev.plots ||
     s.reports !== prev.reports ||
     s.leftOpen !== prev.leftOpen ||
-    s.leftView !== prev.leftView ||
     s.selectedReportId !== prev.selectedReportId
   ) {
     useApp.setState(saveActive(s))
