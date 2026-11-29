@@ -90,7 +90,10 @@ The demo runs locally on the laptop; nothing is hosted.
   a stale `frontend/dist` is served as it is.
 - **Or the dev servers:** uvicorn on :8000 and `npm run dev`, open http://localhost:5173.
 - **No wifi, or Locatan slow:** set `DEMO_MODE=1` in `backend/.env` and restart uvicorn. The
-  Vallvidrera demo plot answers from `backend/fixtures/` with no network.
+  Lleida demo plot and the Vallvidrera backup answer from `backend/fixtures/` with no network.
+- **The script:** DESIGN.md, "Demo path". Before presenting, run it once live so the answers are
+  cached, then once offline. If you change the demo plot, run it live and re-export the fixtures:
+  `python -m app.locatan` in `backend/`.
 - **One browser tab only.** Projects are saved in the browser, and two tabs overwrite each other.
   For a clean Dashboard, use a fresh browser profile (or clear the site's data) and prepare only
   the demo project.

@@ -121,13 +121,29 @@ The app never claims that building is legally allowed. Locatan's parcel and perm
 | | Any LLM-written text |
 
 ### Demo path
-1. Marta opens Smart Valley on a plot in Vallvidrera (Barcelona), satellite view.
-2. She clicks Draw plot, draws the plot, and the configure panel opens with its area.
-3. She keeps the characteristics ticked by default, picks "Single-family", 2 floors.
-4. In Criteria she sees the defaults, makes Elevation a deal-breaker and lowers its red flag.
-5. "Finish & generate": in under a minute the cards fill in, and the verdict turns to "Deal-breaker failed · deal-breaker: Elevation".
-6. She opens Elevation: the metric, what it means, the source, and the team-criteria line with her change marked.
-7. She opens the report, adds an introduction, and downloads the PDF for her client.
+The Lleida plot by Carrer de Ferran el Catòlic (a flat field by a park, about 2,500 m² drawn).
+Every step below was checked on it, also offline with `DEMO_MODE=1`.
+
+1. **Draw.** Marta searches "Lleida" in the bar at the top, zooms to the field and clicks Draw
+   plot; the card shows the drawn area and the plot's coordinates.
+2. **Configure.** Terrain, Elevation, Flood, Electricity and Main road are ticked; she also ticks
+   Water & sewer. Single-family, 2 floors. Criteria shows her team's thresholds, prefilled.
+3. **Results.** "Finish & generate": in under a minute every result appears on the plot (slope
+   cells and a card listing all eight). Six are Good; Water & sewer is No data, so the verdict is
+   "Meets criteria with points to look at". Line: "No data is never a pass."
+4. **One result.** She clicks Main road access: 513 m to the nearest main road, its source, and
+   the criteria it was judged by. Line: "Every number cited."
+5. **The team closes the gap.** In Water & sewer she signs with her name, notes "Phone call with
+   the town hall", and answers water and sewer "At the plot". The card turns Good, marked
+   "entered by Marta", and the verdict turns "Meets all criteria".
+6. **Their own criteria.** She makes Electricity a deal-breaker with a red flag above 900 m and
+   re-runs: the substation is about 950 m away, so the verdict turns "Deal-breaker failed". The
+   team's answers are kept. Line: "The team decides what a good plot is, not us, and not the law."
+7. **Hand-over.** She opens the report, adds an introduction and downloads the PDF: verdict, the
+   team's deal-breakers, every section with its source and criteria, charts.
+
+Backup plot: Vallvidrera (Barcelona), steep (median slope about 42%), "Deal-breaker failed" on
+terrain with the default criteria.
 
 ## 7. Business proposal (draft) [ASSUMPTION]
 - **Customer:** small architecture studios and small developers in Catalonia first.
