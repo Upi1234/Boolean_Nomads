@@ -118,7 +118,7 @@ function ViewMode({ report }: { report: Report }) {
         <CloseButton />
       </Toolbar>
       <div className="relative grow min-h-0 bg-[#E7E7E7]">
-        {doc && <iframe key={doc.url} title={`${reportTitle(report)} (PDF)`} src={doc.url} className="absolute inset-0 size-full border-0" />}
+        {doc && <iframe key={doc.url} title={`${reportTitle(report)} (PDF)`} src={`${doc.url}#toolbar=0`} className="absolute inset-0 size-full border-0" />}
         {!doc && !error && (
           <div className="absolute inset-0 flex items-center justify-center gap-2 text-ui-fg-muted text-[13px]/5">
             <SpinnerIcon size={14} />
@@ -169,7 +169,7 @@ function EditMode({ report }: { report: Report }) {
         <button type="button" onClick={save} className={BTN_DARK}>
           Save
         </button>
-        <CloseButton />
+        {/* No ×: it would drop the typed text without asking. Cancel or Save. */}
       </Toolbar>
       <div className="flex grow min-h-0">
         <nav aria-label="Report sections" className="flex flex-col w-56 shrink-0 p-2 gap-0.5 overflow-y-auto border-r border-r-ui-border">
@@ -207,7 +207,7 @@ function EditMode({ report }: { report: Report }) {
                 [
                   ['slope', 'Slope classes', ['terrain'], 'slope'],
                   ['elevation', 'Elevation of the sample points', ['elevation'], 'elevation'],
-                  ['utilities', 'Distances (grid, roads, water)', ['electricity', 'road', 'flood'], 'distances'],
+                  ['utilities', 'Distances (grid, roads, rivers)', ['electricity', 'road', 'flood'], 'distances'],
                 ] as const
               ).map(([key, label, needs, data]) => {
                 const shown = needs.some((id) => ids.includes(id) && !draft.hidden.includes(id))

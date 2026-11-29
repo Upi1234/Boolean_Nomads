@@ -141,6 +141,8 @@ export function MapView() {
     mapHandle.current = m
     setMap(m)
     disableRotation(m)
+    // A true metric scale (the zoom menu has no percentage: it would be relative to nothing).
+    m.addControl(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 100 }), 'bottom-left')
 
     m.on('zoom', () => useApp.getState().setMapZoom(m.getZoom()))
     m.on('moveend', () => useApp.getState().setMapCenter(m.getCenter().toArray()))

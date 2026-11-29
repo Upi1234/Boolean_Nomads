@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect } from 'react'
 import { DASHBOARD, useApp, type Project } from '../store'
 import { VERDICT_CHIP } from '../data/analysis'
-import { CloseIcon, GridIcon, MenuIcon, PlotIcon, PlusIcon } from './icons'
+import { CloseIcon, GridIcon, PlotIcon, PlusIcon } from './icons'
 import { InlineName } from './InlineName'
-import { MOD, Menu, Tooltip, useDismiss } from './ui'
+import { MOD, Tooltip } from './ui'
 
 /** Height of the tab bar; everything else sits below it (see App). */
 export const TAB_BAR_H = 40
@@ -46,45 +46,6 @@ function useTabShortcuts() {
 }
 
 /* ---------- Pieces ---------- */
-
-function AppMenu() {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  const close = useCallback(() => setOpen(false), [])
-  useDismiss(ref, open, close)
-  const activeTabId = useApp((s) => s.activeTabId)
-  const { newAnalysis, activate, closeTab } = useApp.getState()
-  const run = (fn: () => void) => () => {
-    fn()
-    close()
-  }
-
-  return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        aria-label="Menu"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className="flex items-center justify-center size-8 rounded-lg shrink-0 cursor-pointer hover:bg-ui-border"
-      >
-        <MenuIcon />
-      </button>
-      {open && (
-        <Menu
-          label="Menu"
-          className="top-full left-0 mt-1"
-          items={[
-            { label: 'New analysis', shortcut: `${MOD} T`, onSelect: run(newAnalysis) },
-            { label: 'Dashboard', onSelect: run(() => activate(DASHBOARD)) },
-            ...(activeTabId !== DASHBOARD ? [{ label: 'Close tab', shortcut: `${MOD} W`, onSelect: run(() => closeTab(activeTabId)) }] : []),
-          ]}
-        />
-      )}
-    </div>
-  )
-}
 
 function Tab({ project, active }: { project: Project; active: boolean }) {
   const { activate, closeTab, renameProject } = useApp.getState()
@@ -144,8 +105,7 @@ export function TabBar() {
       className="[font-synthesis:none] fixed z-[60] inset-x-0 top-0 flex items-center gap-1 px-1 bg-[#ECECEC] border-b border-b-ui-border antialiased"
       style={{ height: TAB_BAR_H }}
     >
-      <AppMenu />
-
+      {/* No app menu: New analysis (+), Dashboard and closing a tab are all on the bar itself. */}
       <button
         type="button"
         aria-current={onDashboard ? 'page' : undefined}

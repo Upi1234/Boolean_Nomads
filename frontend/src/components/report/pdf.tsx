@@ -69,11 +69,11 @@ const s = StyleSheet.create({
   footerText: { fontSize: 7, color: MUTED },
 })
 
-function Pill({ status }: { status: ResultStatus }) {
+function Pill({ status, label }: { status: ResultStatus; label: string }) {
   const st = STATUS_STYLE[status]
   return (
     <View style={[s.pill, { backgroundColor: st.bg }]}>
-      <Text style={[s.pillText, { color: st.fg }]}>{st.label}</Text>
+      <Text style={[s.pillText, { color: st.fg }]}>{label}</Text>
     </View>
   )
 }
@@ -159,7 +159,7 @@ function SummaryTable({ sections }: { sections: ReportSectionData[] }) {
           <Text style={{ width: '26%', fontFamily: 'Helvetica-Bold', paddingRight: 6 }}>{x.title}</Text>
           <Text style={{ width: '34%', paddingRight: 6 }}>{t(x.summary)}</Text>
           <View style={{ width: '14%' }}>
-            <Pill status={x.status} />
+            <Pill status={x.status} label={x.statusLabel} />
           </View>
           <Text style={{ width: '26%', fontSize: 8, color: SECONDARY }}>{t(x.source)}</Text>
         </View>
@@ -175,7 +175,7 @@ function Section({ x }: { x: ReportSectionData }) {
     <View style={s.section} wrap={false}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Text style={s.h3}>{x.title}</Text>
-        <Pill status={x.status} />
+        <Pill status={x.status} label={x.statusLabel} />
       </View>
       <Text style={s.metric}>{t(x.metric)}</Text>
       <Text style={{ fontSize: 9, color: SECONDARY }}>{t(x.caption)}</Text>
@@ -333,12 +333,21 @@ export function ReportDocument({ d }: { d: ReportDocData }) {
         <Cover d={d} />
         <SummaryTable sections={d.sections} />
 
-        {d.sections.length ? <Text style={s.h2} break>Characteristics</Text> : null}
+        {/* No forced page break (it left page 2 nearly empty); a heading never ends a page alone. */}
+        {d.sections.length ? (
+          <Text style={s.h2} minPresenceAhead={160}>
+            Characteristics
+          </Text>
+        ) : null}
         {d.sections.map((x) => (
           <Section key={x.id} x={x} />
         ))}
 
-        {anyChart ? <Text style={s.h2}>Charts</Text> : null}
+        {anyChart ? (
+          <Text style={s.h2} minPresenceAhead={160}>
+            Charts
+          </Text>
+        ) : null}
         {slope ? <SlopeBars c={slope} /> : null}
         {elevation ? <ElevationProfile c={elevation} /> : null}
         {utilities ? <UtilityBars c={utilities} /> : null}
@@ -387,9 +396,11 @@ export function ReportDocument({ d }: { d: ReportDocData }) {
               •  {t(src)}
             </Text>
           ))}
-          <Text style={[s.caption, { marginTop: 6 }]}>
-            Figures marked “estimate” are modelled or not yet confirmed and should be checked on site.
-          </Text>
+          {d.sections.some((x) => x.estimate) ? (
+            <Text style={[s.caption, { marginTop: 6 }]}>
+              Figures marked “estimate” are modelled or not yet confirmed and should be checked on site.
+            </Text>
+          ) : null}
         </View>
       </Page>
     </Document>

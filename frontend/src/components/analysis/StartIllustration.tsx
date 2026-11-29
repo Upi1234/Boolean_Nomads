@@ -117,7 +117,7 @@ const SHIMMER_TRAVEL = 90
 const CHIPS = [
   { label: 'Plot', color: PLOT_BLUE },
   { label: 'Elevation', color: ELEV_RED },
-  { label: 'Power', color: GRID_YELLOW },
+  { label: 'Electricity', color: GRID_YELLOW },
   { label: '+5', color: null },
 ] as const
 

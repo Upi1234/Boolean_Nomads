@@ -23,12 +23,21 @@ export const STATUS_STYLE: Record<ResultStatus, { label: string; fg: string; bg:
   unknown: { label: 'No data', fg: '#4A4A4A', bg: '#EDEDED', dot: '#9E9E9E' },
 }
 
+/** The badge for a result. Land cover is never judged (its status stays unknown, rule 3), so when
+ *  it has data it reads "Not judged" (same grey) rather than "No data". */
+export function statusStyleOf(id: CharacteristicId, r: { status: ResultStatus; metric: string } | undefined) {
+  const st = STATUS_STYLE[r?.status ?? 'unknown']
+  return id === 'land' && r?.status === 'unknown' && r.metric !== 'No data' ? { ...st, label: 'Not judged' } : st
+}
+
 export const DISCLAIMER = 'Preliminary desk assessment — not a substitute for a topographic survey or geotechnical study.'
 
 export interface ReportSectionData {
   id: CharacteristicId
   title: string
   status: ResultStatus
+  /** The badge word: STATUS_STYLE's, or "Not judged" for land cover with data. */
+  statusLabel: string
   summary: string
   metric: string
   caption: string
@@ -89,6 +98,17 @@ export interface ReportDocData {
 export const reportEdits = (r: Report): ReportEdits => ({ ...emptyEdits(), ...r.edits })
 export const reportTitle = (r: Report) => r.edits?.title?.trim() || r.plotName
 
+/** "IGN Spain terrain model · 2024; ESA WorldCover · date not given" -> "IGN Spain terrain model;
+ *  ESA WorldCover": the datasets a result really used. null when its line names none ("none. …",
+ *  "no data returned …"). */
+function datasetsOf(sourceLine: string): string | null {
+  if (!sourceLine || /^(none|no data)/i.test(sourceLine)) return null
+  return sourceLine
+    .split('; ')
+    .map((part) => part.split(' · ')[0])
+    .join('; ')
+}
+
 /** Words like "estimate" / "to confirm" in a source mark a modelled or unconfirmed figure. */
 const isEstimate = (s: string) => /estimate|to confirm/i.test(s)
 
@@ -115,7 +135,7 @@ export function buildReportData(report: Report, project: Project | undefined, me
     if (!r) {
       // No result (the run failed, or a report from before real data): an open item, no figure.
       return {
-        id, title: c.title, status: 'unknown' as const, summary: 'No data', metric: 'No data', caption: 'not analysed',
+        id, title: c.title, status: 'unknown' as const, statusLabel: STATUS_STYLE.unknown.label, summary: 'No data', metric: 'No data', caption: 'not analysed',
         meaning: report.error ?? 'No result for this characteristic. Run the analysis again.', rows: [],
         source: c.source, sourceLine: 'none', estimate: false, note: edits.charNotes[id]?.trim() ?? '', criteria: '',
       }
@@ -124,12 +144,14 @@ export function buildReportData(report: Report, project: Project | undefined, me
       id,
       title: c.title,
       status: r.status,
+      statusLabel: statusStyleOf(id, r).label,
       summary: r.summary,
       metric: r.metric,
       caption: r.metricCaption,
       meaning: r.meaning,
       rows: r.rows,
-      source: c.source,
+      // The summary names the datasets this result used; the catalogue text only when it used none.
+      source: datasetsOf(r.sourceLine.replace(/^Source:\s*/, '')) ?? c.source,
       sourceLine: r.sourceLine.replace(/^Source:\s*/, ''),
       estimate: isEstimate(r.sourceLine) || r.rows.some(([, v]) => isEstimate(v)),
       note: edits.charNotes[id]?.trim() ?? '',
@@ -160,7 +182,8 @@ export function buildReportData(report: Report, project: Project | undefined, me
       : null
 
   const v = verdictView(report.verdict, report.error)
-  const sources = Array.from(new Set(sections.map((s) => s.sourceLine).filter((s) => s && s !== 'none')))
+  // Only lines that name a dataset ("none. Municipal network maps are not open data" is not a source).
+  const sources = Array.from(new Set(sections.map((s) => s.sourceLine).filter((s) => datasetsOf(s) !== null)))
 
   return {
     title: reportTitle(report),

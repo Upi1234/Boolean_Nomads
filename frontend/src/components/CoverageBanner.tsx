@@ -16,8 +16,8 @@ export function CoverageBanner() {
         <circle cx="12" cy="8" r="0.9" fill="var(--ui-icon)" />
       </svg>
       <p>
-        <span className="font-semibold">Land analysis is available in Catalonia for now.</span>{' '}
-        <span className="text-ui-fg-secondary">You can still explore the map.</span>
+        <span className="font-semibold">Full data is available in Catalonia.</span>{' '}
+        <span className="text-ui-fg-secondary">Elsewhere some checks may come back No data.</span>
       </p>
     </div>
   )

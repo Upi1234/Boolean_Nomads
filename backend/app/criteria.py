@@ -202,7 +202,7 @@ def text(cid: str, r: Resolved) -> str:
         "water": ("good when the team reports water and sewer at the plot; look at when one is only nearby; "
                   "red flag when one is missing; no data until both are entered"),
         "road": (f"good when the nearest main road is within {_v(r, 'road.good_max_m')}; red flag beyond "
-                 f"{_v(r, 'road.flag_above_m')}; access entered by the team counts too (unpaved: look at, none: red flag)"),
+                 f"{_v(r, 'road.flag_above_m')}"),
         "land": "not judged; land cover is shown for information and never gives a pass or a red flag",
         "protected": ("red flag when any sample point is inside a Natura 2000 site; look at when a site is within "
                       f"{_v(r, 'protected.near_m')}"),

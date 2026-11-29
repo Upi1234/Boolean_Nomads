@@ -64,7 +64,7 @@ CHARACTERISTICS: list[CharacteristicInfo] = [
     CharacteristicInfo("electricity", "Electricity supply", "Nearest substation, high-voltage line, grid capacity",
                        "OpenStreetMap power data · CNMC", ("centroid",), "Nearest substation"),
     CharacteristicInfo("water", "Water & sewer", "Network on adjacent streets",
-                       "Not in Locatan · ask the ajuntament", (), "Network on adjacent streets", default_selected=False),
+                       "Not in Locatan · ask the town hall", (), "Network on adjacent streets", default_selected=False),
     CharacteristicInfo("road", "Road access", "Nearest main road and railway",
                        "OpenStreetMap", ("centroid",), "Nearest main road"),
     CharacteristicInfo("land", "Land cover", "What covers the land today (not the planning class)",
@@ -259,7 +259,7 @@ def terrain(ctx: Ctx) -> CharacteristicResult:
         status = "look"
     meaning = {
         "good": (f"The median slope is within the team's good threshold ({crit.fmt(good_max, '%')}) and no sample "
-                 "point is steep. Foundations and access should need no special earthworks."),
+                 "point is steep. Slope is unlikely to drive the foundation design; confirm with a survey."),
         "look": (f"{steep} of {n} sample points are steeper than {crit.fmt(steep_pct, '%')}. Expect some earthworks, a retaining "
                  "wall or a stepped foundation on the steeper part." if steep else
                  f"The median slope ({_num(median)}%) is above the team's good threshold "
@@ -361,7 +361,7 @@ def flood(ctx: Ctx) -> CharacteristicResult:
         status: ResultStatus = "flag" if floods else "good"
         summary = f"{'Floods' if floods else 'Does not flood'}{_by(team_plain)}"
         meaning = ("The team reports that the drawn area floods. Expect a flood study and possible restrictions; "
-                   "check with the ACA and the ajuntament." if floods else
+                   "check with the river basin authority and the town hall." if floods else
                    "The team reports that the drawn area does not flood (for example after a flood study). "
                    "The flood map values below are kept for reference.")
     elif plain.value is True or in_zone:
@@ -370,7 +370,7 @@ def flood(ctx: Ctx) -> CharacteristicResult:
         if d100 is not None and d100.status == "ok":
             summary += f" · 100-year depth up to {d100.value:.1f} m"
         meaning = ("Part of the drawn area floods in the official river flood maps. Expect a flood study and possible "
-                   "restrictions on where and how to build; check with the ACA and the ajuntament.")
+                   "restrictions on where and how to build; check with the river basin authority and the town hall.")
     elif near_m is not None and near_m <= ctx.crit["flood.near_m"]:
         status = "look"
         summary = f"Dry in the maps, but flooded ground {fmt_distance(near_m)} away"
@@ -450,15 +450,15 @@ def water(ctx: Ctx) -> CharacteristicResult:
     wv, sv = (m.value if m is not None and m.value in CONNECTION_STATUS else None for m in (w, s))
 
     def row(m: Measurement | None, v: str | None) -> str:
-        return f"{CONNECTION_WORDS[v]}{_by(m)}" if v else "No data · ask the ajuntament"
+        return f"{CONNECTION_WORDS[v]}{_by(m)}" if v else "No data · ask the town hall"
 
     rows = [("Water main", row(w, wv)), ("Sewer", row(s, sv))]
     if wv is None and sv is None:
         return CharacteristicResult(
             id="water", status="unknown", summary="No public network data", metric="No data",
             metric_caption="water and sewer networks are not in Locatan",
-            meaning="Municipal water and sewer maps are not public. Ask the ajuntament or the water company "
-                    "whether the street has both networks, then add the answer here.",
+            meaning="Municipal water and sewer maps are not public. Ask the town hall or the water company "
+                    "whether the street has both networks.",
             rows=rows, source_line="Source: none. Municipal network maps are not open data", measurements=[],
         )
     # Both are needed: with one still missing the card stays unknown (CLAUDE.md rule 3).
@@ -468,7 +468,7 @@ def water(ctx: Ctx) -> CharacteristicResult:
     meaning = ("Entered by the team, not from open data. Confirm the connection points and fees with the water "
                "company before buying.")
     if missing:
-        meaning = f"No answer yet for the {' and '.join(missing)} network: ask the ajuntament. " + meaning
+        meaning = f"No answer yet for the {' and '.join(missing)} network: ask the town hall. " + meaning
     return CharacteristicResult(
         id="water", status=status, summary=summary,
         metric=CONNECTION_WORDS[_least(wv, sv)] if wv and sv else "Partly known",
@@ -488,7 +488,7 @@ def road(ctx: Ctx) -> CharacteristicResult:
                                                         "nearest_airport_name"))
     access_m = ctx.m("team.road_access")
     access = access_m.value if access_m is not None and access_m.value in ACCESS_STATUS else None
-    access_row = ("Access to the plot", f"{ACCESS_WORDS[access]}{_by(access_m)}" if access else "No data · add after the site visit")
+    access_row = ("Access to the plot", f"{ACCESS_WORDS[access]}{_by(access_m)}" if access else "No data · check on site")
     if d is None and access is None:
         return _unknown("road", ctx, "to the nearest main road", "Locatan returned no road data for the drawn area.",
                         [("Nearest main road", "No data"), access_row])
@@ -508,7 +508,7 @@ def road(ctx: Ctx) -> CharacteristicResult:
         rows.append(("Nearest airport", f"{airport_name} · {fmt_distance(airport)}" if airport_name else fmt_distance(airport)))
     meaning = "Distances are straight lines to the mapped road. "
     meaning += ("Access to the plot itself was entered by the team." if access else
-                "The street on the plot edge, its surface and gradient are not measured: check them on site and add the access here.")
+                "The street on the plot edge, its surface and gradient are not measured: check them on site.")
     parts = ([ACCESS_WORDS[access]] if access else []) + ([f"{name + ' · ' if name else ''}{fmt_distance(d)}"] if d is not None else [])
     return CharacteristicResult(
         id="road", status=status, summary=" · ".join(parts),
@@ -541,10 +541,10 @@ def land(ctx: Ctx) -> CharacteristicResult:
     if plan:
         # Rule 4: a team-entered planning class does not make the card say anything about permission to build.
         meaning += ("The planning class was entered by the team. It does not say whether building is permitted: "
-                    "confirm the plan's conditions with the ajuntament.")
+                    "confirm the plan's conditions with the town hall.")
     else:
         meaning += ("The planning class (urban, developable or rural) is not available from Locatan for this area: "
-                    "check it at the ajuntament and add it here.")
+                    "check it at the town hall.")
     return CharacteristicResult(
         # Land cover says what is on the ground, not what the plan allows: the status stays unknown.
         id="land", status="unknown",
@@ -553,7 +553,7 @@ def land(ctx: Ctx) -> CharacteristicResult:
         metric=main[:1].upper() + main[1:], metric_caption="land cover today, not the planning class",
         meaning=meaning,
         rows=[("Land cover", words(cover)), ("Land use", words(use)),
-              ("Planning class", f"{plan}{_by(plan_m)}" if plan else "No data · ask the ajuntament")],
+              ("Planning class", f"{plan}{_by(plan_m)}" if plan else "No data · ask the town hall")],
         source_line=_source_line(ctx.used), measurements=list(ctx.used),
         layer=ResultLayer(features={"type": "FeatureCollection", "features": []},
                           labels=[LayerLabel(at=ctx.centroid, text=main[:1].upper() + main[1:])]),

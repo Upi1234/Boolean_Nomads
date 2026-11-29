@@ -13,7 +13,7 @@ import {
   FOOTPRINT_STEP,
   INTENTS,
   charById,
-  formatArea,
+  formatDrawnArea,
   formatLength,
   formatLngLat,
   plotStats,
@@ -24,7 +24,7 @@ import {
   type IntentId,
 } from '../../data/analysis'
 import { ACTIVE_TILE, FLOAT, Tooltip } from '../ui'
-import { CharIcon, CloseIcon, HelpCircleIcon, RefreshIcon, TickIcon } from './icons'
+import { CharIcon, CloseIcon, TickIcon } from './icons'
 import { DrawPlotIcon } from '../icons'
 
 /** Unselected card: 1px #E2E2E2 ring on #FAFAFA. */
@@ -38,7 +38,7 @@ export function ConfigurePanel() {
   const intent = useApp((s) => s.analysis.intent)
   const floors = useApp((s) => s.analysis.floors)
   const team = useApp((s) => s.analysis.criteria)
-  const { setConfigStep, exitAnalysis, resetCharacteristics, generateReport } = useApp.getState()
+  const { setConfigStep, exitAnalysis, generateReport } = useApp.getState()
   const index = CONFIG_STEPS.findIndex((s) => s.id === step)
   const isReview = step === 'review'
   const defaults = useCriteriaDefaults(intent)
@@ -56,7 +56,14 @@ export function ConfigurePanel() {
     review: what && intentDone && criteriaOk,
   }
   const ready = what && intentDone && criteriaOk
-  const hint = !what || !intentDone ? 'Choose what to analyse and the building intent' : 'Fix the criteria marked in red'
+  // Names the first thing still missing.
+  const hint = !what
+    ? 'Choose what to analyse'
+    : !intent
+      ? 'Choose the house type'
+      : !floors
+        ? 'Choose the number of floors'
+        : 'Fix the criteria marked in red'
 
   const back = () => {
     if (index === 0) useApp.setState((s) => ({ tool: 'draw', analysis: { ...s.analysis, stage: 'drawing' } }))
@@ -65,13 +72,14 @@ export function ConfigurePanel() {
   const next = () => setConfigStep(CONFIG_STEPS[Math.min(index + 1, CONFIG_STEPS.length - 1)].id)
 
   return (
-    // 480px wide, height fits its content. Sits 12px below the top-right card (top 12 + 48 + 12).
-    // Max height: the viewport minus the tab bar minus 120px, and never lower than 72px above the
+    // 480px wide, fixed height (600px at most) so the footer buttons stay put between steps. Sits
+    // 12px below the top-right card (top 12 + 48 + 12).
+    // Height cap: the viewport minus the tab bar minus 120px, and never lower than 72px above the
     // container's bottom, so it can't reach the bottom toolbar (12px inset + 48px tall + 12px gap).
     // `100%` is the area below the tab bar: App makes that box the containing block.
     <section
       aria-label="Plot analysis"
-      className={`[font-synthesis:none] fixed z-40 right-3 top-18 w-120 max-h-[min(calc(100vh-40px-120px),calc(100%-72px-72px))] flex flex-col rounded-[13px] overflow-clip antialiased text-xs/4 ${FLOAT}`}
+      className={`[font-synthesis:none] fixed z-40 right-3 top-18 w-120 h-[min(600px,calc(100vh-40px-120px),calc(100%-72px-72px))] flex flex-col rounded-[13px] overflow-clip antialiased text-xs/4 ${FLOAT}`}
     >
       {/* Header */}
       <div className="flex items-center justify-between h-11 shrink-0 pr-3.5 pl-4 border-b border-b-ui-border">
@@ -80,12 +88,6 @@ export function ConfigurePanel() {
           <h2 className="font-semibold text-black text-sm/4.5">Plot analysis</h2>
         </div>
         <div className="flex items-center gap-4">
-          <IconButton label="About this analysis" onClick={() => setConfigStep('what')}>
-            <HelpCircleIcon />
-          </IconButton>
-          <IconButton label="Reset choices" onClick={resetCharacteristics}>
-            <RefreshIcon />
-          </IconButton>
           <IconButton label="Close" onClick={exitAnalysis}>
             <CloseIcon />
           </IconButton>
@@ -93,7 +95,8 @@ export function ConfigurePanel() {
       </div>
 
       {/* Below 1280px the steps become a horizontal stepper above the content. */}
-      <div className="flex flex-col xl:flex-row min-h-0">
+      {/* Fixed panel height (above): the steps scroll inside, so Back / Next never move. */}
+      <div className="flex flex-col xl:flex-row grow min-h-0">
         {/* Steps */}
         <nav
           aria-label="Steps"
@@ -381,7 +384,7 @@ function CriteriaStep({ defaults }: { defaults: DefaultsState }) {
 
 /** Shown in place of thresholds for the characteristics judged without numbers. */
 const NO_THRESHOLDS: Partial<Record<CharacteristicId, string>> = {
-  water: 'Judged on the water and sewer answers the team enters: no open data.',
+  water: 'No open data: ask the town hall or the water company. Shown as No data until the team can enter the answer.',
   land: 'Not judged: land cover is shown for information and never gives a pass or a red flag.',
 }
 
@@ -547,7 +550,7 @@ function ReviewStep({ defaults }: { defaults: CriteriaDefaults | null }) {
       <StepTitle title="Review" subtitle="Check your choices, then finish and generate the report." />
 
       <Summary title="Plot" step="plot">
-        <Row label="Area" value={stats ? formatArea(stats.area) : '—'} />
+        <Row label="Area (drawn)" value={stats ? formatDrawnArea(stats.area) : '—'} />
         <Row label="Perimeter" value={stats ? formatLength(stats.perimeter) : '—'} />
         <Row label="Location" value={stats ? formatLngLat(stats.center) : '—'} last />
       </Summary>
@@ -683,16 +686,17 @@ function PlotStep() {
       <StepTitle title="Your plot" subtitle="The outline you drew on the map. Redraw it if it doesn't match the land." />
       <div className="flex flex-col p-3 rounded-lg gap-2 bg-white">
         <div className="font-semibold text-black text-[11px]/3.5">Plot 1</div>
-        <div className="flex gap-6">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-2">
           {(
             [
-              ['Area', stats ? formatArea(stats.area) : '—'],
+              ['Area (drawn)', stats ? formatDrawnArea(stats.area) : '—'],
               ['Perimeter', stats ? formatLength(stats.perimeter) : '—'],
               ['Corners', String(vertices.length)],
               ['Location', stats ? formatLngLat(stats.center) : '—'],
             ] as const
           ).map(([label, value]) => (
-            <div key={label} className="flex flex-col gap-0.5">
+            // Coordinates need the full row.
+            <div key={label} className={`flex flex-col gap-0.5 ${label === 'Location' ? 'col-span-2' : ''}`}>
               <div className="text-ui-fg-muted text-[11px]/3.5">{label}</div>
               <div className="font-medium text-black text-[13px]/4">{value}</div>
             </div>

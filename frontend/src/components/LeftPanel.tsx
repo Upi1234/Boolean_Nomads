@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, type MouseEvent, type ReactNode } from '
 import { createPortal } from 'react-dom'
 import { byNewest, onActivate, reportLevel, useApp, type Report, type SavedPlot } from '../store'
 import { VERDICT_CHIP, charById, formatDrawnArea, orderResults } from '../data/analysis'
-import { STATUS_STYLE, reportTitle } from '../data/reportData'
+import { reportTitle, statusStyleOf } from '../data/reportData'
 import { projectLocation } from '../lib/project'
 import { LEFT_PANEL_W, PANEL_EASE, PANEL_MS, mapHandle } from '../lib/mapHandle'
 import { DocIcon, HexagonIcon, MoreIcon, SmallChevronIcon, SpinnerIcon } from './icons'
@@ -181,6 +181,12 @@ function ResultCards({ report }: { report: Report }) {
   const ids = orderResults(report.queue, true, results)
   return (
     <div className="flex flex-col pl-5 pb-1.5">
+      {report.rerunError && (
+        // The latest re-run failed: these are the earlier results, kept.
+        <p role="status" className="mx-2 my-1 py-1.5 px-2 rounded-md bg-[#FDF1CF] text-[#7A5600] text-[11px]/3.5">
+          Re-run failed: {report.rerunError} The results below are from the earlier run.
+        </p>
+      )}
       {report.error && (
         // Locatan did not answer (part of) the run: "No data" below means "try again".
         <p role="status" className="mx-2 my-1 py-1.5 px-2 rounded-md bg-[#FDF1CF] text-[#7A5600] text-[11px]/3.5">
@@ -190,7 +196,7 @@ function ResultCards({ report }: { report: Report }) {
       <ul className="flex flex-col" aria-label={`Results of ${reportTitle(report)}`}>
       {ids.map((id) => {
         const r = results[id]
-        const st = STATUS_STYLE[r?.status ?? 'unknown']
+        const st = statusStyleOf(id, r)
         const on = active === id
         return (
           <li key={id} className="flex flex-col">
@@ -310,7 +316,7 @@ function PlotRow({ plot }: { plot: SavedPlot }) {
 
 function PlotsList() {
   const plots = useApp((s) => s.plots)
-  if (!plots.length) return <Empty>Draw a plot with the hexagon tool</Empty>
+  if (!plots.length) return <Empty>Draw a plot with Draw plot (P) in the toolbar</Empty>
   return (
     <>
       {plots.map((p) => (

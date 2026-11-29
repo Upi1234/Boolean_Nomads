@@ -119,6 +119,8 @@ function SearchCard({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = useState('')
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [status, setStatus] = useState<Status>('idle')
+  /** A picked suggestion whose coordinates are still being looked up (can take a few seconds). */
+  const [locating, setLocating] = useState<string | null>(null)
   const [active, setActive] = useState(-1)
 
   const cardRef = useRef<HTMLDivElement>(null)
@@ -190,12 +192,15 @@ function SearchCard({ onClose }: { onClose: () => void }) {
     pickCtrl.current?.abort()
     const ctrl = new AbortController()
     pickCtrl.current = ctrl
+    if (!isPlace(item)) setLocating(item.title)
     try {
       const place = isPlace(item) ? item : await resolve(item, ctrl.signal)
       goToPlace(place)
       onClose()
     } catch (e) {
       if (!isAbort(e)) setStatus('locate-failed')
+    } finally {
+      if (pickCtrl.current === ctrl) setLocating(null)
     }
   }
 
@@ -299,7 +304,7 @@ function SearchCard({ onClose }: { onClose: () => void }) {
         </kbd>
       </div>
 
-      {(items.length > 0 || message || status === 'loading') && (
+      {(items.length > 0 || message || status === 'loading' || locating) && (
         <div className="border-t border-ui-border p-1.5">
           {showRecents && items.length > 0 && (
             <div className="flex items-center justify-between px-2 pt-1 pb-1.5">
@@ -331,6 +336,13 @@ function SearchCard({ onClose }: { onClose: () => void }) {
                 </li>
               ))}
             </ul>
+          )}
+
+          {locating && (
+            <p role="status" className="flex items-center gap-2 px-2 py-2 text-ui-fg-muted text-[13px]/4">
+              <Spinner />
+              <span className="truncate">Locating {locating}…</span>
+            </p>
           )}
 
           {status === 'loading' && !showRecents && (

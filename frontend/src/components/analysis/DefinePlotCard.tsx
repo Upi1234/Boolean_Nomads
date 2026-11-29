@@ -1,5 +1,5 @@
 import { useApp } from '../../store'
-import { formatArea, formatLength, formatLngLat, plotStats } from '../../data/analysis'
+import { formatDrawnArea, formatLength, formatLngLat, plotStats } from '../../data/analysis'
 import { FLOAT } from '../ui'
 import { CloseIcon, PlotOutlineIcon } from './icons'
 
@@ -34,10 +34,10 @@ export function DefinePlotCard() {
 
       <div className="flex flex-col p-3 rounded-lg gap-2 bg-white">
         <div className="font-semibold text-black text-[11px]/3.5">Plot 1</div>
-        <div className="flex gap-6">
-          <Stat label="Area" value={stats ? formatArea(stats.area) : '—'} />
+        <div className="grid grid-cols-2 gap-x-6 gap-y-2">
+          <Stat label="Area (drawn)" value={stats ? formatDrawnArea(stats.area) : '—'} />
           <Stat label="Perimeter" value={stats ? formatLength(stats.perimeter) : '—'} />
-          <Stat label="Location" value={stats ? formatLngLat(stats.center) : '—'} />
+          <Stat label="Location" value={stats ? formatLngLat(stats.center) : '—'} wide />
         </div>
       </div>
 
@@ -53,9 +53,9 @@ export function DefinePlotCard() {
   )
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) {
   return (
-    <div className="flex flex-col gap-0.5">
+    <div className={`flex flex-col gap-0.5 ${wide ? 'col-span-2' : ''}`}>
       <div className="text-ui-fg-muted text-[11px]/3.5">{label}</div>
       <div className="font-medium text-black text-[13px]/4">{value}</div>
     </div>

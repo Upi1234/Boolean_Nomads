@@ -32,12 +32,15 @@ export interface AnalysisResult {
 
 export class ApiError extends Error {}
 
+/** The backend did not answer (stopped, restarting, or a proxy in between): said for users, not developers. */
+const UNREACHABLE = "Couldn't reach the analysis server. Try again in a minute (Re-run analysis on the plot)."
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response
   try {
     res = await fetch(`/api${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } })
   } catch {
-    throw new ApiError('The analysis server is not reachable. Is the backend running?')
+    throw new ApiError(UNREACHABLE)
   }
   if (!res.ok) {
     let detail: string | null = null
@@ -50,7 +53,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     }
     // The backend explains its own errors (e.g. Locatan not answering); a bare 502–504 is the dev
     // proxy or a gateway saying the backend is down.
-    if (!detail && res.status >= 502 && res.status <= 504) detail = 'The analysis server is not reachable. Is the backend running?'
+    if (!detail && res.status >= 502 && res.status <= 504) detail = UNREACHABLE
     throw new ApiError(detail ?? `The analysis server answered ${res.status} ${res.statusText}`)
   }
   return res.json() as Promise<T>

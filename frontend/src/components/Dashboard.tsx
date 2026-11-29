@@ -143,15 +143,16 @@ function ProjectCard({ project }: { project: Project }) {
           </div>
         </div>
         <div className="truncate text-ui-fg-muted text-[11px]/3.5">{locationOf(project)}</div>
-        <div className="flex items-center justify-between gap-2 pt-0.5">
+        {/* The chip gets the full width, so the verdict is never cut ("Deal-breake…"). */}
+        <div className="flex flex-col items-start gap-1 pt-0.5">
           <span
-            className="flex items-center gap-1.5 py-0.5 px-1.5 rounded-[5px] min-w-0 font-medium text-ui-fg text-[11px]/4"
+            className="flex items-center gap-1.5 py-0.5 px-1.5 rounded-[5px] max-w-full font-medium text-ui-fg text-[11px]/4"
             style={{ backgroundColor: chip.tint }}
           >
             <span className="rounded-full shrink-0 size-1.5" style={{ backgroundColor: chip.dot }} />
             <span className="truncate">{chip.label}</span>
           </span>
-          <span className="shrink-0 text-ui-fg-muted text-[11px]/3.5">Updated {timeAgo(project.updatedAt)}</span>
+          <span className="text-ui-fg-muted text-[11px]/3.5">Updated {timeAgo(project.updatedAt)}</span>
         </div>
       </div>
     </div>

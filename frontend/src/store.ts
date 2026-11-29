@@ -173,6 +173,8 @@ export interface Report {
   dealbreakers?: CharacteristicId[]
   /** The run failed, or Locatan did not answer: shown in place of the verdict. */
   error?: string | null
+  /** A later re-run of this plot failed (why): these results are kept and shown with that note. */
+  rerunError?: string | null
 }
 
 /** Reports whose backend request is running in this page (lost on reload, by design). */
@@ -1025,6 +1027,28 @@ export const useApp = create<AppState>()(
             const a = s.analysis
             const r = s.reports.find((x) => x.id === a.reportId)
             if (!r) return { analysis: { ...a, stage: 'results' } }
+            // A re-run that failed outright (no results) never replaces a good report: keep the
+            // earlier one, drop the failed one, and say on the kept report that the re-run failed.
+            const previous = s.reports.find((x) => x.plotId === r.plotId && x.id !== r.id && x.status === 'done')
+            if (previous && r.error && Object.keys(r.results ?? {}).length === 0) {
+              return {
+                analysis: {
+                  ...a,
+                  stage: 'results',
+                  vertices: previous.vertices,
+                  closed: true,
+                  queue: previous.queue,
+                  selected: previous.queue,
+                  resolved: previous.queue.length,
+                  startedAt: previous.startedAt,
+                  reportId: previous.id,
+                  selectedResultId: null,
+                  layerVisible: false,
+                },
+                reports: s.reports.filter((x) => x.id !== r.id).map((x) => (x.id === previous.id ? { ...x, rerunError: r.error } : x)),
+                selectedReportId: previous.id,
+              }
+            }
             const verdict = reportLevel(r)
             const poly = plotPolygon(r.vertices)
             const m2 = poly ? turfArea(poly) : 0

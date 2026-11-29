@@ -1,19 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { bbox } from '@turf/turf'
-import { ME, useApp } from '../store'
-import { mapHandle, START_ZOOM } from '../lib/mapHandle'
+import { useApp } from '../store'
+import { mapHandle } from '../lib/mapHandle'
 import { CATALONIA_BBOX } from '../lib/regions'
-import { PEOPLE } from './Avatar'
 import { CaretIcon } from './icons'
 import { FLOAT, Menu, useDismiss } from './ui'
 
 type BBox = [number, number, number, number]
 
-/** Current user's avatar colour in the share card. */
-const ME_COLOR = '#7B57C8'
-
 export function TopRightBar() {
-  const zoom = useApp((s) => s.mapZoom)
   const projectPlot = useApp((s) => s.projects[s.activeTabId]?.plot ?? null)
   const [zoomOpen, setZoomOpen] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -44,34 +39,21 @@ export function TopRightBar() {
   // The project's own plot ("Zoom to plot" is offered only when there is one).
   const plotBounds = projectPlot ? (bbox(projectPlot) as BBox) : undefined
 
-  // Map scale relative to the opening view: 100% at START_ZOOM, halves per zoom level out.
-  // Below 1% (regional views) keep one significant digit rather than showing "0%".
-  const scale = 2 ** (zoom - START_ZOOM) * 100
-  const percent = scale >= 1 ? Math.round(scale) : Number(scale.toPrecision(1))
-
   return (
     <div
       className={`[font-synthesis:none] fixed z-30 right-3 top-3 h-12 flex items-center gap-3.5 pr-2 pl-2.5 rounded-[13px] antialiased ${FLOAT}`}
     >
-      <div
-        title={ME.name}
-        aria-label={`Signed in as ${ME.name}`}
-        className="flex items-center justify-center size-7 rounded-full shrink-0 font-medium text-white text-[13px]/4"
-        style={{ backgroundColor: ME_COLOR }}
-      >
-        {PEOPLE.a.initial}
-      </div>
-
+      {/* No avatar: there are no accounts. The map's own scale bar (bottom left) shows the scale. */}
       <div ref={zoomRef} className="relative">
         <button
           type="button"
           aria-haspopup="menu"
           aria-expanded={zoomOpen}
-          aria-label={`Zoom ${percent}%`}
+          aria-label="Zoom"
           onClick={() => setZoomOpen((o) => !o)}
           className="flex items-center gap-1 -mx-1 px-1 h-7 rounded-[5px] cursor-pointer hover:bg-ui-track"
         >
-          <span className="text-[#6B6B6B] text-[14px]/5 tabular-nums">{percent}%</span>
+          <span className="text-[#6B6B6B] text-[14px]/5">Zoom</span>
           <CaretIcon color="#6B6B6B" />
         </button>
         {zoomOpen && (
