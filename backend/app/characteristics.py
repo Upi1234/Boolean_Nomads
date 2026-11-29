@@ -508,10 +508,13 @@ def road(ctx: Ctx) -> CharacteristicResult:
         rows.append(("Nearest railway line", fmt_distance(rail)))
     if airport is not None:
         rows.append(("Nearest airport", f"{airport_name} · {fmt_distance(airport)}" if airport_name else fmt_distance(airport)))
-    meaning = "Distances are straight lines to the mapped road. "
+    # Only main roads are in the data (local streets are licensed for this key): say so, so a
+    # street running along the plot is never read as "not measured = no road".
+    meaning = ("This is the nearest main road (motorway, trunk or primary), in a straight line, not the "
+               "street at the plot edge: local streets are not in the data. ")
     meaning += ("Access to the plot itself was entered by the team." if access else
-                "The street on the plot edge, its surface and gradient are not measured: check them on site.")
-    parts = ([ACCESS_WORDS[access]] if access else []) + ([f"{name + ' · ' if name else ''}{fmt_distance(d)}"] if d is not None else [])
+                "Check the access on site (street, surface, gradient) and record it as the team's answer.")
+    parts = ([ACCESS_WORDS[access]] if access else []) + ([f"Main road {name + ' · ' if name else ''}{fmt_distance(d)}"] if d is not None else [])
     return CharacteristicResult(
         id="road", status=status, summary=" · ".join(parts),
         metric=fmt_distance(d) if d is not None else ACCESS_WORDS[access],

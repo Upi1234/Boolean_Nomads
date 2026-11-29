@@ -182,6 +182,14 @@ def test_road_a_main_road_2_km_away_is_fine_for_a_house():
     assert make([], cid="road", centroid=centroid, intent="agricultural").status == "look"
 
 
+def test_road_says_it_measures_main_roads_only():
+    r = make([], cid="road", centroid={"nearest_major_road_distance_m": ok(513, "m")})
+    assert r.summary == "Main road 513 m"
+    assert "not the street at the plot edge" in r.meaning and "local streets are not in the data" in r.meaning
+    named = make([], cid="road", centroid={"nearest_major_road_distance_m": ok(2262, "m"), "nearest_major_road_name": ok("C-16")})
+    assert named.summary == "Main road C-16 · 2.3 km"
+
+
 def test_road_uses_the_team_access_and_takes_the_worst():
     centroid = {"nearest_major_road_distance_m": ok(2262, "m")}
     r = make([], cid="road", centroid=centroid, team={"team.road_access": "unpaved"})
