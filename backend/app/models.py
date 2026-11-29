@@ -144,6 +144,47 @@ class CharacteristicRequest(BaseModel):
     intent: Intent = "house"
 
 
+# ---------- Report charts (frontend data/reportData.ts SlopeChart, ElevationChart, distances) ----------
+# Every value comes from the sample points or a cited measurement; a chart without data is None.
+
+
+class SlopeClass(_Camel):
+    label: str  # "0–8%"
+    pct: int  # share of sample points in this class; the classes add up to 100
+    color: str
+
+
+class SlopeChart(_Camel):
+    classes: list[SlopeClass]
+    n: int  # sample points behind the shares
+    source: str
+
+
+class ElevationChart(_Camel):
+    # (distance m along the line from the lowest to the highest sample point, height m), sorted by distance
+    points: list[tuple[float, float]]
+    min: float
+    max: float
+    length: float
+    source: str
+
+
+class DistanceItem(_Camel):
+    label: str
+    metres: float
+
+
+class DistanceChart(_Camel):
+    items: list[DistanceItem]  # straight-line distances
+    source: str
+
+
+class Charts(_Camel):
+    slope: SlopeChart | None = None
+    elevation: ElevationChart | None = None
+    distances: DistanceChart | None = None
+
+
 # A red flag on one of these is a deal-breaker unless the team picks its own list. Defaults, not law.
 DEFAULT_DEALBREAKERS: list[CharacteristicId] = ["terrain", "flood", "protected"]
 
@@ -164,6 +205,7 @@ class ResultsResponse(_Camel):
     verdict: Verdict
     dealbreakers: list[CharacteristicId] = Field(default_factory=list)  # what the verdict treated as deal-breakers
     area: AreaSummary | None = None  # for the report header: drawn outline vs stated plot area
+    charts: Charts | None = None  # for the report document
     # Set when Locatan did not answer at all: "No data" on the cards then means "try again", not "no data exists".
     error: str | None = None
 
@@ -193,6 +235,7 @@ class Project(BaseModel):
     intent: Intent = "house"
     results: dict[str, CharacteristicResult] = Field(default_factory=dict)  # by characteristic id
     results_verdict: Verdict | None = None
+    charts: Charts | None = None
     dealbreakers: list[CharacteristicId] = Field(default_factory=lambda: list(DEFAULT_DEALBREAKERS))
     report: dict[str, Any] | None = None
     team_sections: TeamSections = Field(default_factory=TeamSections)

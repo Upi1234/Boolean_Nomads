@@ -23,11 +23,17 @@ from .models import (
     DEFAULT_DEALBREAKERS,
     CharacteristicId,
     CharacteristicResult,
+    Charts,
+    DistanceChart,
+    DistanceItem,
+    ElevationChart,
     LayerLabel,
     Measurement,
     ResultLayer,
     ResultStatus,
     Sample,
+    SlopeChart,
+    SlopeClass,
     Verdict,
 )
 from .rules import VERDICT_LABELS
@@ -605,6 +611,93 @@ def build(cid: str, *, polygon: dict, centroid: tuple[float, float], samples: li
     ctx = Ctx(polygon=shape(polygon), centroid=centroid, samples=samples, spacing_m=spacing_m,
               measurements=measurements, intent=intent)
     return BUILDERS[cid](ctx)
+
+
+# ---------- Report charts: only from sample points and cited measurements ----------
+
+SLOPE_CLASSES = [("0–8%", 0.0, 8.0, SLOPE_FILLS["flat"]), ("8–15%", 8.0, 15.0, SLOPE_FILLS["gentle"]),
+                 ("15–25%", 15.0, 25.0, SLOPE_FILLS["steep"]), (">25%", 25.0, math.inf, SLOPE_FILLS["very-steep"])]
+
+DISTANCES = [  # (label, measurement key, characteristic that asks for it)
+    ("Substation", "nearest_substation_distance_m", "electricity"),
+    ("High-voltage line", "nearest_hv_line_distance_m", "electricity"),
+    ("Main road", "nearest_major_road_distance_m", "road"),
+    ("Railway line", "nearest_rail_line_distance_m", "road"),
+    ("River or lake", "water_distance_m", "flood"),
+]
+
+
+def _shares(counts: list[int]) -> list[int]:
+    """Whole percentages that add up to exactly 100 (largest remainder)."""
+    total = sum(counts)
+    raw = [100 * c / total for c in counts]
+    out = [int(r) for r in raw]
+    for i in sorted(range(len(raw)), key=lambda i: raw[i] - out[i], reverse=True)[: 100 - sum(out)]:
+        out[i] += 1
+    return out
+
+
+def _chart_source(ms: list[Measurement], extra: str = "") -> str:
+    line = _source_line(ms).removeprefix("Source: ")
+    return f"{line} · {extra}" if extra else line
+
+
+def slope_chart(samples: list[Sample], measurements: dict[str, Measurement]) -> SlopeChart | None:
+    m = measurements.get("slope_deg")
+    if m is None or m.provider == "team":  # the team's single slope replaces the per-point model
+        return None
+    pcts = [_pct(s.values["slope_deg"]) for s in samples if isinstance(s.values.get("slope_deg"), (int, float))]
+    if not pcts:
+        return None
+    counts = [sum(lo <= p < hi for p in pcts) for _, lo, hi, _ in SLOPE_CLASSES]
+    return SlopeChart(
+        classes=[SlopeClass(label=label, pct=share, color=color)
+                 for (label, _, _, color), share in zip(SLOPE_CLASSES, _shares(counts))],
+        n=len(pcts), source=_chart_source([m], f"{len(pcts)} sample points"),
+    )
+
+
+def elevation_chart(samples: list[Sample], measurements: dict[str, Measurement]) -> ElevationChart | None:
+    """Heights of the sample points, by distance along the line from the lowest to the highest one."""
+    m = measurements.get("elevation_m")
+    if m is None or m.provider == "team":
+        return None
+    pts = [(s, float(s.values["elevation_m"])) for s in samples if isinstance(s.values.get("elevation_m"), (int, float))]
+    if len(pts) < 2:
+        return None
+    (low, h_low), (high, h_high) = min(pts, key=lambda p: p[1]), max(pts, key=lambda p: p[1])
+    m_lng = 111_320 * math.cos(math.radians(low.lat))
+
+    def xy(s: Sample) -> tuple[float, float]:
+        return (s.lng - low.lng) * m_lng, (s.lat - low.lat) * 111_320
+
+    ax, ay = xy(high)
+    span = math.hypot(ax, ay)
+    if span == 0:
+        return None
+    along = sorted(((xy(s)[0] * ax + xy(s)[1] * ay) / span, h) for s, h in pts)
+    start = along[0][0]
+    points = [(round(d - start, 1), round(h, 1)) for d, h in along]
+    return ElevationChart(points=points, min=round(h_low, 1), max=round(h_high, 1), length=points[-1][0],
+                          source=_chart_source([m], f"{len(pts)} sample points"))
+
+
+def distance_chart(ids: list[str], measurements: dict[str, Measurement]) -> DistanceChart | None:
+    used, items = [], []
+    for label, key, cid in DISTANCES:
+        m = measurements.get(key)
+        if cid in ids and m is not None and m.status == "ok" and isinstance(m.value, (int, float)):
+            items.append(DistanceItem(label=label + (" (team)" if m.provider == "team" else ""), metres=round(float(m.value))))
+            used.append(m)
+    return DistanceChart(items=items, source=_chart_source(used)) if items else None
+
+
+def build_charts(ids: list[str], samples: list[Sample], measurements: dict[str, Measurement]) -> Charts:
+    return Charts(
+        slope=slope_chart(samples, measurements) if "terrain" in ids else None,
+        elevation=elevation_chart(samples, measurements) if "elevation" in ids else None,
+        distances=distance_chart(ids, measurements),
+    )
 
 
 def verdict(results: list[CharacteristicResult], dealbreakers: list[str] | None = None) -> Verdict:

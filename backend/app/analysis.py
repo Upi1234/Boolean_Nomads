@@ -145,11 +145,12 @@ def build_selection(p: Project, cids: list[str], intent: str, dealbreakers: list
     p.intent = intent  # type: ignore[assignment]
     p.results = {cid: _build(p, cid, intent) for cid in cids}
     p.results_verdict = characteristics.verdict(list(p.results.values()), p.dealbreakers)
+    p.charts = characteristics.build_charts(cids, p.samples, effective(p))
     p.analysis_error = fetch_error(p, cids)
     p.analysed_at = now_iso()
     refresh_area(p)
     return ResultsResponse(results=p.results, verdict=p.results_verdict, dealbreakers=p.dealbreakers,
-                           area=p.area, error=p.analysis_error)
+                           area=p.area, charts=p.charts, error=p.analysis_error)
 
 
 def finish_analyse(p: Project) -> Project:
@@ -199,4 +200,5 @@ def recheck(p: Project) -> Project:
     if p.results:  # cards already shown: rebuild them with the same intent, so a team value shows at once
         p.results = {cid: _build(p, cid, p.intent) for cid in p.results}
         p.results_verdict = characteristics.verdict(list(p.results.values()), p.dealbreakers)
+        p.charts = characteristics.build_charts(list(p.results), p.samples, ms)
     return refresh_area(p)

@@ -139,7 +139,7 @@ export function buildReportData(report: Report, project: Project | undefined, me
   const slope: SlopeChart | null = edits.charts.slope && has('terrain') && ch?.slope ? { classes: ch.slope.classes, source: ch.slope.source } : null
   const elevation: ElevationChart | null = edits.charts.elevation && has('elevation') && ch?.elevation ? ch.elevation : null
   const utilities: UtilitiesChart | null =
-    edits.charts.utilities && ch?.distances && (has('electricity') || has('road'))
+    edits.charts.utilities && ch?.distances && (has('electricity') || has('road') || has('flood'))
       ? { items: ch.distances.items.map((d) => ({ ...d, estimate: false })), source: ch.distances.source }
       : null
 

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Document, Image, Page, Path, Rect, StyleSheet, Svg, Line, Text, View, pdf } from '@react-pdf/renderer'
+import { Circle, Document, Image, Page, Rect, StyleSheet, Svg, Line, Text, View, pdf } from '@react-pdf/renderer'
 import {
   DISCLAIMER,
   STATUS_STYLE,
@@ -203,12 +203,13 @@ function Section({ x }: { x: ReportSectionData }) {
 
 const BAR_W = 300
 
+/** Charts are drawn from the analysis' own sample points and cited measurements (backend), so
+ *  they carry no "estimate" tag; a chart without real data is not drawn at all. */
 function ChartFrame({ title, source, children }: { title: string; source: string; children: ReactNode }) {
   return (
     <View style={{ marginTop: 14 }} wrap={false}>
       <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
         <Text style={s.h3}>{title}</Text>
-        <EstimateTag />
       </View>
       {children}
       <Text style={s.source}>Source: {t(source)}</Text>
@@ -218,7 +219,7 @@ function ChartFrame({ title, source, children }: { title: string; source: string
 
 function SlopeBars({ c }: { c: SlopeChart }) {
   return (
-    <ChartFrame title="Slope classes · % of the plot" source={c.source}>
+    <ChartFrame title="Slope classes · % of sample points" source={c.source}>
       {c.classes.map((k) => (
         <View key={k.label} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 5 }}>
           <Text style={{ width: 60, fontSize: 8.5, color: SECONDARY }}>{t(k.label)}</Text>
@@ -239,12 +240,12 @@ function ElevationProfile({ c }: { c: ElevationChart }) {
   const pad = 4
   const lo = c.min - 2
   const hi = c.max + 2
-  const x = (d: number) => pad + ((W - pad * 2) * d) / c.length
+  // One dot per sample point: they are scattered over the plot, so a line through them would draw
+  // slopes and cliffs that are not in the terrain.
+  const x = (d: number) => pad + ((W - pad * 2 - 24) * d) / (c.length || 1)
   const y = (h: number) => pad + (H - pad * 2) * (1 - (h - lo) / (hi - lo))
-  const line = c.points.map(([d, h], i) => `${i ? 'L' : 'M'}${x(d).toFixed(1)} ${y(h).toFixed(1)}`).join(' ')
-  const area = `${line} L${x(c.length).toFixed(1)} ${H - pad} L${x(0).toFixed(1)} ${H - pad} Z`
   return (
-    <ChartFrame title="Elevation profile across the plot" source={c.source}>
+    <ChartFrame title="Elevation of the sample points" source={c.source}>
       <View style={{ flexDirection: 'row' }}>
         {/* Height axis labels */}
         <View style={{ width: 44, height: H, justifyContent: 'space-between', paddingVertical: 2 }}>
@@ -255,21 +256,23 @@ function ElevationProfile({ c }: { c: ElevationChart }) {
           <Svg width={W} height={H}>
             <Line x1={pad} y1={y(c.max)} x2={W - pad} y2={y(c.max)} stroke={HAIRLINE} strokeWidth={0.75} strokeDasharray="3 3" />
             <Line x1={pad} y1={y(c.min)} x2={W - pad} y2={y(c.min)} stroke={HAIRLINE} strokeWidth={0.75} strokeDasharray="3 3" />
-            <Path d={area} fill="#E7E7E7" />
-            <Path d={line} stroke={INK} strokeWidth={1.5} fill="none" />
+            {c.points.map(([d, h], i) => (
+              <Circle key={i} cx={x(d)} cy={y(h)} r={2.6} fill={INK} />
+            ))}
             {/* Height difference bracket at the right edge */}
             <Line x1={W - 14} y1={y(c.max)} x2={W - 14} y2={y(c.min)} stroke={SECONDARY} strokeWidth={0.75} />
             <Line x1={W - 18} y1={y(c.max)} x2={W - 10} y2={y(c.max)} stroke={SECONDARY} strokeWidth={0.75} />
             <Line x1={W - 18} y1={y(c.min)} x2={W - 10} y2={y(c.min)} stroke={SECONDARY} strokeWidth={0.75} />
           </Svg>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 2 }}>
-            <Text style={{ fontSize: 7.5, color: MUTED }}>0 m · lowest point</Text>
-            <Text style={{ fontSize: 7.5, color: MUTED }}>{c.length} m · highest point</Text>
+            <Text style={{ fontSize: 7.5, color: MUTED }}>0 m</Text>
+            <Text style={{ fontSize: 7.5, color: MUTED }}>{c.length} m along the line from the lowest to the highest point</Text>
           </View>
         </View>
       </View>
+      <Text style={s.caption}>Each dot is a sample point, placed by its distance along that line.</Text>
       <Text style={{ marginTop: 6, fontSize: 9, fontFamily: 'Helvetica-Bold' }}>
-        Height difference: {c.max - c.min} m ({c.min}–{c.max} m)
+        Height difference: {(c.max - c.min).toFixed(1)} m ({c.min}–{c.max} m)
       </Text>
     </ChartFrame>
   )
@@ -280,7 +283,7 @@ function UtilityBars({ c }: { c: UtilitiesChart }) {
   const top = Math.sqrt(Math.max(...c.items.map((i) => i.metres)))
   const fmt = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`)
   return (
-    <ChartFrame title="Distance to utilities" source={c.source}>
+    <ChartFrame title="Distances" source={c.source}>
       {c.items.map((k) => (
         <View key={k.label} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 5 }}>
           <Text style={{ width: 90, fontSize: 8.5, color: SECONDARY }}>{k.label}</Text>

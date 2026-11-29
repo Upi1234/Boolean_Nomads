@@ -200,20 +200,26 @@ function EditMode({ report }: { report: Report }) {
 
           {pane === 'charts' && (
             <div className="flex flex-col gap-1 max-w-[520px]">
-              <p className="mb-2 text-ui-fg-muted text-[12px]/4">Charts to include in the PDF. A chart needs its characteristic in the report and shown.</p>
+              <p className="mb-2 text-ui-fg-muted text-[12px]/4">
+                Charts to include in the PDF, drawn from this analysis' sample points. A chart needs its characteristic in the report and shown.
+              </p>
               {(
                 [
-                  ['slope', 'Slope classes', ['terrain']],
-                  ['elevation', 'Elevation profile', ['elevation']],
-                  ['utilities', 'Distance to utilities', ['electricity', 'water']],
+                  ['slope', 'Slope classes', ['terrain'], 'slope'],
+                  ['elevation', 'Elevation of the sample points', ['elevation'], 'elevation'],
+                  ['utilities', 'Distances (grid, roads, water)', ['electricity', 'road', 'flood'], 'distances'],
                 ] as const
-              ).map(([key, label, needs]) => {
-                const available = needs.some((id) => ids.includes(id) && !draft.hidden.includes(id))
+              ).map(([key, label, needs, data]) => {
+                const shown = needs.some((id) => ids.includes(id) && !draft.hidden.includes(id))
+                const hasData = !!report.charts?.[data]
+                const available = shown && hasData
                 return (
                   <Check
                     key={key}
                     label={label}
-                    hint={available ? undefined : `Needs ${needs.map((id) => charById(id).title).join(' or ')}`}
+                    hint={
+                      available ? undefined : !shown ? `Needs ${needs.map((id) => charById(id).title).join(' or ')}` : 'No data for this chart in this run'
+                    }
                     disabled={!available}
                     checked={available && draft.charts[key]}
                     onChange={(v) => patch({ charts: { ...draft.charts, [key]: v } })}
