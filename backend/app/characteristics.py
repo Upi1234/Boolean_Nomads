@@ -20,6 +20,7 @@ from shapely.geometry import Polygon, box, mapping, shape
 
 from .measure import fmt_distance
 from .models import (
+    DEFAULT_DEALBREAKERS,
     CharacteristicId,
     CharacteristicResult,
     LayerLabel,
@@ -64,6 +65,16 @@ CHARACTERISTICS: list[CharacteristicInfo] = [
                        "EEA · Natura 2000", ("samples", "centroid"), "Natura 2000", default_selected=False),
 ]
 INFO: dict[str, CharacteristicInfo] = {c.id: c for c in CHARACTERISTICS}
+
+# The centre-point fields the cards read: one Locatan call (the full report's 53 would take two).
+# Fixed, not per selection, so the cache key is the same whatever the team ticks.
+CARD_CENTROID_KEYS: list[str] = [
+    "nearest_substation_distance_m", "nearest_hv_line_distance_m", "nearest_hv_line_voltage_kv",
+    "grid_capacity_available_mw", "grid_capacity_substation_name", "grid_capacity_node_distance_m",
+    "nearest_major_road_distance_m", "nearest_major_road_name", "nearest_rail_line_distance_m",
+    "nearest_airport_distance_m", "nearest_airport_name",
+    "nearest_natura2000_distance_m", "nearest_natura2000_site_name", "nearest_natura2000_site_type",
+]
 
 SLOPE_FILLS = {"flat": "#7CC49A", "gentle": "#E9D27A", "steep": "#EBA55E", "very-steep": "#D96B6B"}
 
@@ -113,6 +124,12 @@ class Ctx:
 
     def sample_values(self, key: str) -> list[tuple[Sample, Any]]:
         return [(s, s.values.get(key)) for s in self.samples if s.values.get(key) is not None]
+
+    def team(self, key: str) -> Measurement | None:
+        """The team's value for a field, when the team corrected or filled it (it then wins over
+        Locatan's per-point values, which are kept in `replaces`)."""
+        meas = self.m(key)
+        return meas if meas is not None and meas.provider == "team" and meas.status == "ok" else None
 
 
 # ---------- helpers ----------
@@ -175,8 +192,16 @@ def _cells(ctx: Ctx, props_of: Callable[[Sample], dict[str, Any] | None]) -> dic
 
 
 def _unknown(cid: CharacteristicId, ctx: Ctx, caption: str, meaning: str, rows: list[tuple[str, str]]) -> CharacteristicResult:
+    # "failed" means Locatan did not answer (timeout, rate limit), not that the data does not exist: say so.
+    failed = [m for m in ctx.used if m.status == "failed"]
+    summary = "No data for the drawn area"
+    if failed and len(failed) == len(ctx.used):
+        why = next((m.notes for m in failed if m.notes), None)
+        summary = "Locatan did not answer"
+        meaning = (f"Locatan did not answer for this part{f' ({why})' if why else ''}. Run the analysis again in a "
+                   "minute; if it keeps failing, treat this as unknown.")
     return CharacteristicResult(
-        id=cid, status="unknown", summary="No data for the drawn area", metric="No data", metric_caption=caption,
+        id=cid, status="unknown", summary=summary, metric="No data", metric_caption=caption,
         meaning=meaning, rows=rows, source_line=_source_line(ctx.used), measurements=list(ctx.used),
     )
 
@@ -188,7 +213,30 @@ def _status_from(value: float, good_max: float, flag_above: float) -> ResultStat
 # ---------- one function per characteristic ----------
 
 
+def _terrain_from_team(ctx: Ctx, t: Measurement) -> CharacteristicResult:
+    """The team gave one slope (survey, site visit): it decides the card; the model's points are not used."""
+    pct = _pct(float(t.value))
+    good_max, flag_above = TERRAIN.get(ctx.intent, TERRAIN["house"])
+    status = _status_from(pct, good_max, flag_above)
+    meaning = {
+        "good": "The team reports the drawn area as close to flat.",
+        "look": "The team reports a sloped area. Expect some earthworks, a retaining wall or a stepped foundation.",
+        "flag": "The team reports a steep area. Building needs major earthworks, retaining walls or terracing.",
+    }[status]
+    rows = [("Slope", f"{_num(pct)}% ({_num(float(t.value), 1)}°){_by(t)}")]
+    if t.replaces is not None and t.replaces.status == "ok" and isinstance(t.replaces.value, (int, float)):
+        rows.append(("Terrain model, steepest point (replaced)", f"{_num(_pct(t.replaces.value))}%"))
+    return CharacteristicResult(
+        id="terrain", status=status, summary=f"{_num(pct)}% slope{_by(t)}", metric=f"{_num(pct)}%",
+        metric_caption="slope entered by the team", meaning=meaning, rows=rows,
+        source_line=_source_line(ctx.used), measurements=list(ctx.used),
+    )
+
+
 def terrain(ctx: Ctx) -> CharacteristicResult:
+    t = ctx.team("slope_deg")
+    if t is not None and isinstance(t.value, (int, float)) and not isinstance(t.value, bool):
+        return _terrain_from_team(ctx, t)
     ctx.m("slope_deg")
     aspect = ctx.ok("aspect_cardinal")
     vals = [v for _, v in ctx.sample_values("slope_deg") if isinstance(v, (int, float))]
@@ -235,10 +283,13 @@ def terrain(ctx: Ctx) -> CharacteristicResult:
 
 def elevation(ctx: Ctx) -> CharacteristicResult:
     m = ctx.m("elevation_m")
+    # One height from the team cannot give a range across the area: it is shown beside the model's range.
+    t = ctx.team("elevation_m")
+    team_row = [("Elevation", f"{t.value} {t.unit or 'm'}{_by(t)}")] if t is not None else []
     pts = [(s, v) for s, v in ctx.sample_values("elevation_m") if isinstance(v, (int, float))]
     if m is None or m.status != "ok" or not pts:
         return _unknown("elevation", ctx, "height difference across the drawn area",
-                        "Locatan returned no elevation for the drawn area.", [("Height range", "No data")])
+                        "Locatan returned no elevation for the drawn area.", [("Height range", "No data")] + team_row)
     low, high = min(pts, key=lambda p: p[1]), max(pts, key=lambda p: p[1])
     diff = high[1] - low[1]
     dg = 1 if diff < 10 else 0  # "146.2–146.9 m", not "146–146 m"
@@ -259,7 +310,7 @@ def elevation(ctx: Ctx) -> CharacteristicResult:
         summary=f"{_num(low[1], dg)}–{_num(high[1], dg)} m · {_num(diff, dg)} m difference",
         metric=f"{_num(diff, dg)} m", metric_caption="height difference across the drawn area", meaning=meaning,
         rows=[("Lowest point", f"{_num(low[1], dg)} m"), ("Highest point", f"{_num(high[1], dg)} m"),
-              ("Sample points", f"{len(pts)} of {len(ctx.samples)}")],
+              ("Sample points", f"{len(pts)} of {len(ctx.samples)}")] + team_row,
         source_line=_source_line(ctx.used), measurements=list(ctx.used), layer=layer,
     )
 
@@ -283,6 +334,12 @@ def flood(ctx: Ctx) -> CharacteristicResult:
     share = 100 * wet / len(measured) if measured else 0
     in_zone = zone is not None and zone.status == "ok"
     near_m = near.value if near is not None and near.status == "ok" else None
+    # A team correction (flood study, ACA report) wins over the maps' points; the maps stay listed below.
+    team_plain, team_zone = ctx.team("within_floodplain_jrc"), ctx.team("flood_zone")
+    if team_plain is not None:
+        share = 100 if team_plain.value is True else 0
+    elif team_zone is not None:
+        share = 100 if in_zone else 0
 
     def depth(m: Measurement | None) -> str:
         if m is None:
@@ -291,8 +348,16 @@ def flood(ctx: Ctx) -> CharacteristicResult:
             return f"up to {m.value:.1f} m"
         return "Not flooded" if m.status == "absent" else "No data"
 
-    if plain.value is True or in_zone:
-        status: ResultStatus = "flag"
+    if team_plain is not None:
+        floods = team_plain.value is True
+        status: ResultStatus = "flag" if floods else "good"
+        summary = f"{'Floods' if floods else 'Does not flood'}{_by(team_plain)}"
+        meaning = ("The team reports that the drawn area floods. Expect a flood study and possible restrictions; "
+                   "check with the ACA and the ajuntament." if floods else
+                   "The team reports that the drawn area does not flood (for example after a flood study). "
+                   "The flood map values below are kept for reference.")
+    elif plain.value is True or in_zone:
+        status = "flag"
         summary = "Inside a mapped river flood zone"
         if d100 is not None and d100.status == "ok":
             summary += f" · 100-year depth up to {d100.value:.1f} m"
@@ -309,8 +374,10 @@ def flood(ctx: Ctx) -> CharacteristicResult:
         meaning = ("The drawn area is outside the mapped river flood zones. These maps cover rivers only, "
                    "not heavy rain or small streams.")
 
-    rows = [
-        ("Flood zone (MITECO)", str(zone.value) if in_zone else ("Not in a mapped zone" if zone is not None and zone.status == "absent" else "No data")),
+    rows = [] if team_plain is None else [("River floodplain", f"{'Inside' if team_plain.value else 'Outside'}{_by(team_plain)}")]
+    rows += [
+        ("Flood zone (MITECO)", (str(zone.value) + _by(zone)) if in_zone
+         else ("Not in a mapped zone" if zone is not None and zone.status == "absent" else "No data")),
         ("10-year depth", depth(d10)),
         ("100-year depth", depth(d100)),
         ("500-year depth", depth(d500)),
@@ -322,7 +389,8 @@ def flood(ctx: Ctx) -> CharacteristicResult:
     if jrc100 is not None and jrc100.status == "ok":
         rows.append(("100-year depth (JRC, 90 m cells)", f"up to {jrc100.value:.1f} m"))
 
-    layer = ResultLayer(
+    # The per-point map layer would contradict a team correction, so it is left out then.
+    layer = None if team_plain is not None or team_zone is not None else ResultLayer(
         features=_cells(ctx, lambda s: {"fill": "#3B82F6", "fillOpacity": 0.45, "stroke": "#2563EB", "width": 1}
                         if is_wet(s) else None),
         labels=[LayerLabel(at=ctx.centroid, text="Mapped river flood zone")] if wet else [],
@@ -452,6 +520,8 @@ def land(ctx: Ctx) -> CharacteristicResult:
     def words(m: Measurement | None) -> str:
         if m is None or m.status != "ok":
             return "No data"
+        if m.provider == "team":  # one value from the team, no per-point split
+            return str(m.value).replace("_", " ") + _by(m)
         dist = m.aggregate.distinct if m.aggregate and m.aggregate.distinct else {str(m.value): 1}
         n = sum(dist.values())
         return ", ".join(f"{k.replace('_', ' ')}" + (f" ({v} of {n} points)" if len(dist) > 1 else "") for k, v in dist.items())
@@ -489,9 +559,10 @@ def protected(ctx: Ctx) -> CharacteristicResult:
     if inside is None or inside.status != "ok":
         return _unknown("protected", ctx, "of sample points inside Natura 2000",
                         "The protected-area data did not answer for the drawn area.", [("Natura 2000", "No data")])
+    team = ctx.team("intersects_natura2000")
     flags = [v for _, v in ctx.sample_values("intersects_natura2000")]
     hit = sum(v is True for v in flags)
-    share = 100 * hit / len(flags) if flags else 0
+    share = (100 if inside.value is True else 0) if team is not None else (100 * hit / len(flags) if flags else 0)
     if inside.value is True:
         status: ResultStatus = "flag"
         summary = "Inside a Natura 2000 site" + (f" · {name}" if name else "")
@@ -503,15 +574,15 @@ def protected(ctx: Ctx) -> CharacteristicResult:
         status = "good"
         summary = "Outside Natura 2000" + (f" · nearest {fmt_distance(dist)}" if dist is not None else "")
         meaning = "No Natura 2000 site covers the drawn area. Nationally protected areas are checked separately."
-    rows = [("Natura 2000", "Inside" if inside.value else "Outside")]
+    rows = [("Natura 2000", ("Inside" if inside.value else "Outside") + _by(inside))]
     if dist is not None:
         site = f"{name} · " if name else ""
         rows.append(("Nearest site", f"{site}{fmt_distance(dist)}"))
     if kind:
         rows.append(("Site type", {"spa": "Birds (SPA)", "sci": "Habitats (SCI)", "sac": "Habitats (SAC)"}.get(str(kind), str(kind))))
-    layer = ResultLayer(features=_cells(ctx, lambda s: {"fill": "#D64545", "fillOpacity": 0.25, "stroke": "#D64545",
-                                                        "width": 1.5, "dashed": True}
-                                        if s.values.get("intersects_natura2000") is True else None))
+    layer = None if team is not None else ResultLayer(features=_cells(ctx, lambda s: {
+        "fill": "#D64545", "fillOpacity": 0.25, "stroke": "#D64545", "width": 1.5, "dashed": True}
+        if s.values.get("intersects_natura2000") is True else None))
     return CharacteristicResult(
         id="protected", status=status, summary=summary, metric=f"{_num(share)}%",
         metric_caption="of sample points inside Natura 2000", meaning=meaning, rows=rows,
@@ -532,18 +603,30 @@ def build(cid: str, *, polygon: dict, centroid: tuple[float, float], samples: li
     return BUILDERS[cid](ctx)
 
 
-def verdict(results: list[CharacteristicResult]) -> Verdict:
-    """Fixed verdict wording (CLAUDE.md rule 4) for a set of characteristic results."""
+def verdict(results: list[CharacteristicResult], dealbreakers: list[str] | None = None) -> Verdict:
+    """Fixed verdict wording (CLAUDE.md rule 4) for a set of characteristic results.
+
+    Only a red flag on a characteristic the team counts as a deal-breaker gives "Deal-breaker
+    failed"; other red flags are points to look at. A deal-breaker without data means "Not enough
+    data", as in rules.verdict: missing data is never a pass.
+    """
+    breakers = set(DEFAULT_DEALBREAKERS if dealbreakers is None else dealbreakers)
     count = {s: sum(r.status == s for r in results) for s in ("good", "look", "flag", "unknown")}
     parts = [f"{count['good']} good", f"{count['look']} to look at",
              f"{count['flag']} red flag{'' if count['flag'] == 1 else 's'}"]
     if count["unknown"]:
         parts.append(f"{count['unknown']} no data")
+    failed = [r for r in results if r.status == "flag" and r.id in breakers]
+    unknown_breakers = [r for r in results if r.status == "unknown" and r.id in breakers]
     if not results or count["unknown"] == len(results):
         level = "not_enough_data"
-    elif count["flag"]:
+    elif failed:
         level = "dealbreaker_failed"
-    elif count["look"] or count["unknown"]:
+        parts.append("deal-breaker: " + ", ".join(INFO[r.id].title for r in failed))
+    elif unknown_breakers:
+        level = "not_enough_data"
+        parts.append("no data for deal-breaker: " + ", ".join(INFO[r.id].title for r in unknown_breakers))
+    elif count["flag"] or count["look"] or count["unknown"]:
         level = "look_at"
     else:
         level = "all_met"

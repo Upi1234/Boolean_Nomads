@@ -122,7 +122,22 @@ def test_verdict_wording():
     assert verdict([good, unknown]).label == "Meets criteria with points to look at"
     assert verdict([good, flag]).label == "Deal-breaker failed"
     assert verdict([unknown]).label == "Not enough data"
-    assert verdict([good, flag, unknown]).summary == "1 good · 0 to look at · 1 red flag · 1 no data"
+    assert verdict([good, flag, unknown]).summary == "1 good · 0 to look at · 1 red flag · 1 no data · deal-breaker: Terrain & slope"
+
+
+def test_a_red_flag_outside_the_dealbreakers_is_a_point_to_look_at():
+    far = make([], cid="electricity", centroid={"nearest_substation_distance_m": ok(12_000, "m")})
+    good = make([{"slope_deg": deg(2)}])
+    assert far.status == "flag"
+    assert verdict([good, far]).label == "Meets criteria with points to look at"
+    assert verdict([good, far], dealbreakers=["electricity"]).label == "Deal-breaker failed"
+
+
+def test_a_dealbreaker_without_data_is_not_enough_data():
+    good = make([{"slope_deg": deg(2)}])
+    no_flood = make([], cid="flood")
+    assert verdict([good, no_flood]).label == "Not enough data"
+    assert verdict([good, no_flood], dealbreakers=[]).label == "Meets criteria with points to look at"
 
 
 def test_terrain_mostly_steep_is_flag_even_under_the_median_line():

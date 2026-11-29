@@ -145,6 +145,31 @@ def check_team_value(key: str, value: Any) -> Any:
     return value.strip() if isinstance(value, str) else value
 
 
+_UNIT_ALIASES = {"m²": "m2", "m^2": "m2", "°": "deg", "degrees": "deg"}
+
+
+def check_team_unit(key: str, value: Any, unit: str | None, locatan_unit: str | None) -> tuple[Any, str | None]:
+    """(value, unit) to store, or ValueError. A unit must match the field's own: a number is never
+    read in the wrong unit. Hectares are converted for the plot area, the one place they are common."""
+    u = (unit or "").strip() or None
+    u = _UNIT_ALIASES.get(u, u) if u else None
+    if key in TEAM_BY_KEY:
+        want = TEAM_BY_KEY[key].unit
+        if want is None:
+            if u is not None:
+                raise ValueError(f"{TEAM_BY_KEY[key].label} takes no unit")
+            return value, None
+        if u is None or u == want:
+            return value, want
+        if key == "team.plot_area_m2" and u == "ha":
+            return value * 10_000, want
+        raise ValueError(f"{TEAM_BY_KEY[key].label} is in {want}, not {unit}")
+    want = _UNIT_ALIASES.get(locatan_unit, locatan_unit) if locatan_unit else None
+    if u is not None and want is not None and u != want:
+        raise ValueError(f"{key} is in {locatan_unit}, not {unit}")
+    return value, u or locatan_unit
+
+
 def team_measurement(tv: TeamValue, replaces: Measurement | None) -> Measurement:
     """CLAUDE.md "The users are a provider too": a team value as a cited Measurement."""
     team_field, field = TEAM_BY_KEY.get(tv.key), BY_KEY.get(tv.key)

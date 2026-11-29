@@ -7,7 +7,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, TypeVar
 
 from . import config
 from .models import Project
@@ -62,10 +62,31 @@ def get_project(pid: str) -> Project | None:
     return Project.model_validate_json(row[0]) if row else None
 
 
+_update_lock = threading.Lock()
+T = TypeVar("T")
+
+
+def update_project(pid: str, change: Callable[[Project], T]) -> tuple[Project, T] | None:
+    """Read the latest saved project, change it and save it as one step.
+
+    Every write goes through here, so two requests never overwrite each other's changes (a team
+    value entered while an analysis waits for Locatan survives). Keep `change` fast and free of I/O:
+    do slow work before, on a copy. If `change` raises, nothing is saved. None if there is no project.
+    """
+    with _update_lock:
+        p = get_project(pid)
+        if p is None:
+            return None
+        out = change(p)
+        save_project(p)
+        return p, out
+
+
 # ---------- Locatan cache ----------
 
 # Responses with failed fields are retried after this many seconds; complete ones never expire.
-INCOMPLETE_TTL_S = 15 * 60
+# Short, so "run the analysis again in a minute" after a Locatan hiccup really asks again.
+INCOMPLETE_TTL_S = 60
 
 
 def cache_get(key: str) -> dict[str, Any] | None:

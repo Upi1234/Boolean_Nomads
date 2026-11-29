@@ -1,0 +1,16 @@
+# Never send secrets or local state into the image.
+**/.env
+**/.env.*
+!backend/.env.example
+backend/data
+**/*.db
+
+# Rebuilt inside the image.
+**/node_modules
+frontend/dist
+**/.venv
+**/__pycache__
+**/.pytest_cache
+
+.git
+.claude

@@ -143,11 +143,17 @@ class CharacteristicRequest(BaseModel):
     intent: Intent = "house"
 
 
+# A red flag on one of these is a deal-breaker unless the team picks its own list. Defaults, not law.
+DEFAULT_DEALBREAKERS: list[CharacteristicId] = ["terrain", "flood", "protected"]
+
+
 class ResultsRequest(BaseModel):
     """The configure step's choice: `analysis.queue` and `analysis.intent` of frontend/src/store.ts."""
 
     ids: list[CharacteristicId] = Field(min_length=1)
     intent: Intent = "house"
+    # Which characteristics the team treats as deal-breakers. None keeps the project's current list.
+    dealbreakers: list[CharacteristicId] | None = None
 
 
 class ResultsResponse(_Camel):
@@ -155,7 +161,10 @@ class ResultsResponse(_Camel):
 
     results: dict[str, CharacteristicResult]  # by characteristic id, in the order asked
     verdict: Verdict
+    dealbreakers: list[CharacteristicId] = Field(default_factory=list)  # what the verdict treated as deal-breakers
     area: AreaSummary | None = None  # for the report header: drawn outline vs stated plot area
+    # Set when Locatan did not answer at all: "No data" on the cards then means "try again", not "no data exists".
+    error: str | None = None
 
 
 class TeamSections(BaseModel):
@@ -170,7 +179,8 @@ class Project(BaseModel):
     area_m2: float  # exact area of the drawn outline, for sampling. Show `area` instead.
     area: AreaSummary | None = None
     centroid: tuple[float, float]  # (lng, lat), inside the polygon
-    preset: str = "apartment_block"
+    # Criteria are the team's own: a new project has none. A preset fills them only when the team picks one.
+    preset: str | None = None
     rules: list[Rule] = Field(default_factory=list)
     measurements: dict[str, Measurement] = Field(default_factory=dict)  # Locatan only
     team_values: dict[str, TeamValue] = Field(default_factory=dict)  # by key
@@ -182,6 +192,7 @@ class Project(BaseModel):
     intent: Intent = "house"
     results: dict[str, CharacteristicResult] = Field(default_factory=dict)  # by characteristic id
     results_verdict: Verdict | None = None
+    dealbreakers: list[CharacteristicId] = Field(default_factory=lambda: list(DEFAULT_DEALBREAKERS))
     report: dict[str, Any] | None = None
     team_sections: TeamSections = Field(default_factory=TeamSections)
     annotations: list[dict[str, Any]] = Field(default_factory=list)
@@ -200,6 +211,8 @@ class ProjectCreate(BaseModel):
 
     @model_validator(mode="after")
     def _one_shape(self) -> "ProjectCreate":
+        if self.polygon is not None and self.vertices is not None:
+            raise ValueError("Give a polygon or vertices, not both")
         if self.polygon is None:
             if not self.vertices or len(self.vertices) < 3:
                 raise ValueError("Give a polygon, or at least three vertices")

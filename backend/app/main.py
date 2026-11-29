@@ -1,8 +1,14 @@
-"""FastAPI app: routes and (when built) the frontend static files."""
+"""FastAPI app: routes and (when built) the frontend static files.
+
+Every write goes through store.update_project (read latest, change, save as one step). Slow Locatan
+fetches run first on a copy and are merged in at the end, so two people never overwrite each other.
+"""
 
 from __future__ import annotations
 
 import secrets
+from pathlib import Path
+from typing import Callable, TypeVar
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,8 +17,9 @@ from fastapi.staticfiles import StaticFiles
 
 from . import analysis, characteristics, config, locatan, rules, store
 from .fields import BY_KEY, TEAM_FIELDS
-from .measure import check_team_value
+from .measure import check_team_unit, check_team_value
 from .models import (
+    DEFAULT_DEALBREAKERS,
     CharacteristicRequest,
     CharacteristicResult,
     Project,
@@ -34,6 +41,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+T = TypeVar("T")
+
 
 def _get(pid: str) -> Project:
     p = store.get_project(pid)
@@ -42,6 +51,13 @@ def _get(pid: str) -> Project:
     if p.area is None:  # projects saved before the area block existed
         analysis.refresh_area(p)
     return p
+
+
+def _update(pid: str, change: Callable[[Project], T]) -> tuple[Project, T]:
+    out = store.update_project(pid, change)
+    if out is None:
+        raise HTTPException(404, "Project not found")
+    return out
 
 
 @app.get("/api/health")
@@ -62,9 +78,8 @@ def create_project(body: ProjectCreate) -> Project:
         polygon=geometry,
         area_m2=s.area_m2,
         centroid=s.centroid,
-        rules=rules.preset_rules("apartment_block"),
         created_at=analysis.now_iso(),
-    )
+    )  # no criteria until the team sets some (PUT rules or preset)
     analysis.refresh_area(p)
     store.save_project(p)
     return p
@@ -77,63 +92,79 @@ def get_project(pid: str) -> Project:
 
 @app.put("/api/projects/{pid}")
 def update_project(pid: str, body: ProjectUpdate) -> Project:
-    p = _get(pid)
-    if body.name is not None:
-        p.name = body.name.strip()
-    if body.preset is not None:
-        if body.preset not in rules.PRESETS:
-            raise HTTPException(422, f"Unknown preset {body.preset}")
-        p.preset = body.preset
-        p.rules = rules.preset_rules(body.preset)
+    if body.preset is not None and body.preset not in rules.PRESETS:
+        raise HTTPException(422, f"Unknown preset {body.preset}")
     if body.rules is not None:
         allowed = set(rules.rule_fields())
         unknown = [r.field_key for r in body.rules if r.field_key not in allowed]
         if unknown:
             raise HTTPException(422, f"Unknown field keys: {', '.join(unknown)}")
-        p.rules = body.rules
-    if body.team_sections is not None:
-        p.team_sections = body.team_sections
-    analysis.recheck(p)
-    store.save_project(p)
-    return p
+
+    def change(p: Project) -> None:
+        if body.name is not None:
+            p.name = body.name.strip()
+        if body.preset is not None:
+            p.preset = body.preset
+            p.rules = rules.preset_rules(body.preset)
+        if body.rules is not None:
+            p.rules = body.rules
+        if body.team_sections is not None:
+            p.team_sections = body.team_sections
+        analysis.recheck(p)
+
+    return _update(pid, change)[0]
 
 
 @app.put("/api/projects/{pid}/values/{key}")
 def put_team_value(pid: str, key: str, body: TeamValueIn) -> Project:
     """A team member fills or corrects a field. Stored apart from Locatan's; re-runs checks and cards, no refetch."""
-    p = _get(pid)
     try:
         value = check_team_value(key, body.value)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
-    p.team_values[key] = TeamValue(key=key, value=value, unit=body.unit, author=body.author.strip(),
-                                   note=(body.note or "").strip() or None, entered_at=analysis.now_iso())
-    analysis.recheck(p)
-    store.save_project(p)
-    return p
+
+    def change(p: Project) -> None:
+        locatan_m = p.measurements.get(key)
+        try:
+            v, unit = check_team_unit(key, value, body.unit, locatan_m.unit if locatan_m else None)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+        p.team_values[key] = TeamValue(key=key, value=v, unit=unit, author=body.author.strip(),
+                                       note=(body.note or "").strip() or None, entered_at=analysis.now_iso())
+        analysis.recheck(p)
+
+    return _update(pid, change)[0]
 
 
 @app.delete("/api/projects/{pid}/values/{key}")
 def delete_team_value(pid: str, key: str) -> Project:
     """Removes the team value: the Locatan value (or "no data") is back."""
-    p = _get(pid)
-    if key not in p.team_values:
-        raise HTTPException(404, f"No team value for {key}")
-    del p.team_values[key]
-    analysis.recheck(p)
-    store.save_project(p)
-    return p
+    def change(p: Project) -> None:
+        if key not in p.team_values:
+            raise HTTPException(404, f"No team value for {key}")
+        del p.team_values[key]
+        analysis.recheck(p)
+
+    return _update(pid, change)[0]
 
 
 @app.post("/api/projects/{pid}/analyse")
 async def analyse_project(pid: str) -> Project:
-    p = _get(pid)
+    """The full report fetch (all fields). Fetches on a copy, then merges into the latest project."""
+    snap = _get(pid)
+    error = None
     try:
-        p = await analysis.analyse(p)
+        await analysis.fetch_all(snap)
     except locatan.LocatanError as e:
-        p.analysis_error = str(e)
-    store.save_project(p)
-    return p
+        error = str(e)
+
+    def change(p: Project) -> None:
+        analysis.merge_fetched(p, snap)
+        analysis.finish_analyse(p)
+        if error:
+            p.analysis_error = error
+
+    return _update(pid, change)[0]
 
 
 @app.get("/api/characteristics")
@@ -142,7 +173,8 @@ def list_characteristics() -> list[dict]:
     # Same keys as frontend/src/data/analysis.ts `Characteristic` (bar the skeleton widths, which are UI only).
     return [
         {"id": c.id, "title": c.title, "description": c.description, "source": c.source,
-         "defaultSelected": c.default_selected, "analysingHint": c.analysing_hint, "needs": list(c.needs)}
+         "defaultSelected": c.default_selected, "analysingHint": c.analysing_hint, "needs": list(c.needs),
+         "defaultDealbreaker": c.id in DEFAULT_DEALBREAKERS}
         for c in characteristics.CHARACTERISTICS
     ]
 
@@ -150,27 +182,37 @@ def list_characteristics() -> list[dict]:
 @app.post("/api/projects/{pid}/results")
 async def analyse_results(pid: str, body: ResultsRequest) -> ResultsResponse:
     """All selected result cards and their verdict in one call (Generate report)."""
-    p = _get(pid)
+    ids = list(dict.fromkeys(body.ids))
+    snap = _get(pid)
     try:
-        out = await analysis.analyse_selection(p, list(body.ids), body.intent)
+        await analysis.fetch_needs(snap, ids)
     except locatan.LocatanError as e:
         raise HTTPException(502, str(e)) from e
-    store.save_project(p)
-    return out
+
+    def change(p: Project) -> ResultsResponse:
+        analysis.merge_fetched(p, snap)
+        return analysis.build_selection(p, ids, body.intent, body.dealbreakers)
+
+    return _update(pid, change)[1]
 
 
 @app.post("/api/projects/{pid}/characteristics/{cid}")
 async def analyse_characteristic(pid: str, cid: str, body: CharacteristicRequest | None = None) -> CharacteristicResult:
-    """One result card of the analysis flow, from real Locatan data. Call once per queued characteristic."""
+    """One result card of the analysis flow. Safe to call in parallel: each merges its own card."""
     if cid not in characteristics.INFO:
         raise HTTPException(404, f"Unknown characteristic {cid}")
-    p = _get(pid)
+    intent = (body or CharacteristicRequest()).intent
+    snap = _get(pid)
     try:
-        result = await analysis.analyse_characteristic(p, cid, (body or CharacteristicRequest()).intent)
+        await analysis.fetch_needs(snap, [cid])
     except locatan.LocatanError as e:
         raise HTTPException(502, str(e)) from e
-    store.save_project(p)
-    return result
+
+    def change(p: Project) -> CharacteristicResult:
+        analysis.merge_fetched(p, snap)
+        return analysis.build_one(p, cid, intent)
+
+    return _update(pid, change)[1]
 
 
 @app.get("/api/presets")
@@ -197,11 +239,24 @@ def fields() -> list[dict]:
 
 # ---------- Built frontend (production / Docker) ----------
 
+
+def static_file(dist: Path, path: str) -> Path:
+    """The file under `dist` for a URL path, or index.html (hash routes, unknown paths).
+    Never a file outside `dist`: "/..%2F..%2Fbackend%2F.env" must not serve the keys."""
+    root = dist.resolve()
+    if path:
+        f = (root / path).resolve()
+        if f.is_relative_to(root) and f.is_file():
+            return f
+    return root / "index.html"
+
+
 _dist = config.BACKEND_DIR.parent / "frontend" / "dist"
 if _dist.exists():
     app.mount("/assets", StaticFiles(directory=_dist / "assets"), name="assets")
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str) -> FileResponse:
-        f = _dist / path
-        return FileResponse(f if path and f.is_file() else _dist / "index.html")
+        if path.startswith("api/"):  # an unknown API route is a 404, not the app's HTML
+            raise HTTPException(404, "Not found")
+        return FileResponse(static_file(_dist, path))

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import math
 from typing import Any
 
 import httpx
@@ -51,6 +52,34 @@ def _fixture(key: str) -> dict[str, Any] | None:
     return _fixtures.get(key)
 
 
+# DEMO_MODE only: a plot redrawn by hand never hits the saved points exactly, so the nearest saved
+# answer for the same field set within this distance is used, and every field says where it is from.
+DEMO_SNAP_M = 50.0
+
+
+def _fixture_near(lng: float, lat: float, fields: list[str]) -> dict[str, Any] | None:
+    exact = _fixture(cache_key(lng, lat, fields))
+    if exact is not None or _fixtures is None:
+        return exact
+    digest = cache_key(lng, lat, fields).split(":")[1]
+    m_lng = 111_320 * math.cos(math.radians(lat))
+    best, best_d = None, DEMO_SNAP_M
+    for key, hit in _fixtures.items():
+        where, _, d = key.partition(":")
+        if d != digest:
+            continue
+        k_lat, k_lng = (float(x) for x in where.split(","))
+        dist = math.hypot((k_lng - lng) * m_lng, (k_lat - lat) * 111_320)
+        if dist <= best_d:
+            best, best_d = hit, dist
+    if best is None:
+        return None
+    note = f"Demo mode: saved answer from a point {best_d:.0f} m away"
+    fields_out = {k: {**v, "notes": f"{v['notes'].rstrip('. ')}. {note}" if v.get("notes") else note}
+                  for k, v in best["fields"].items()}
+    return {"fields": fields_out, "resolved_location": best.get("resolved_location")}
+
+
 async def _post(client: httpx.AsyncClient, path: str, body: dict[str, Any], timeout: float) -> dict[str, Any]:
     if not config.LOCATAN_API_KEY:
         raise LocatanError("LOCATAN_API_KEY is not set in backend/.env")
@@ -73,7 +102,13 @@ async def _post(client: httpx.AsyncClient, path: str, body: dict[str, Any], time
         except ValueError:
             msg = r.text
         raise LocatanError(f"Locatan answered {r.status_code}: {msg[:300]}")
-    return r.json()
+    try:
+        data = r.json()
+    except ValueError as e:
+        raise LocatanError("Locatan sent an answer that is not valid JSON") from e
+    if not isinstance(data, dict):
+        raise LocatanError("Locatan sent an answer in an unexpected shape")
+    return data
 
 
 async def fetch_points(
@@ -88,7 +123,7 @@ async def fetch_points(
     todo: list[int] = []
     for i, (lng, lat) in enumerate(points):
         key = cache_key(lng, lat, fields)
-        hit = _fixture(key) if config.DEMO_MODE else store.cache_get(key)
+        hit = _fixture_near(lng, lat, fields) if config.DEMO_MODE else store.cache_get(key)
         if hit is not None:
             out[i] = (hit["fields"], hit.get("resolved_location"))
         elif config.DEMO_MODE:
@@ -106,7 +141,7 @@ async def fetch_points(
             else:
                 body = {"locations": [{"lat": points[i][1], "lng": points[i][0]} for i in idx], "fields": fields}
                 resp = await _post(client, "/v1/fetch/batch", body, timeout)
-                by_index = {r["index"]: r for r in resp.get("results", [])}
+                by_index = {r.get("index"): r for r in resp.get("results") or [] if isinstance(r, dict)}
                 results = []
                 for j in range(len(idx)):
                     r = by_index.get(j)

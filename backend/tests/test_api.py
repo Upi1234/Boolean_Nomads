@@ -60,7 +60,12 @@ def test_results_cover_exactly_the_selection(client):
     assert body["results"]["terrain"]["status"] == "good"
     assert "metricCaption" in body["results"]["terrain"]  # camelCase, as analysis.ts reads it
     assert body["results"]["water"]["status"] == "unknown"  # never guessed
-    assert body["verdict"]["level"] == "look_at"
+    # Flood has no data here and is a default deal-breaker: never read as a pass.
+    assert body["verdict"]["level"] == "not_enough_data"
+    assert body["dealbreakers"] == ["terrain", "flood", "protected"]
+    body = client.post(f"/api/projects/{pid}/results",
+                       json={"ids": ["terrain", "water", "flood"], "dealbreakers": ["terrain"]}).json()
+    assert body["verdict"]["level"] == "look_at" and body["dealbreakers"] == ["terrain"]
 
     # A smaller second run drops the card left out, so the verdict never counts it.
     body = client.post(f"/api/projects/{pid}/results", json={"ids": ["terrain"]}).json()

@@ -1,0 +1,3 @@
+# Backend files stay LF in every checkout (the repo already stores them as LF).
+* text=auto eol=lf
+*.db binary

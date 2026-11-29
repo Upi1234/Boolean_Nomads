@@ -1,4 +1,8 @@
-"""Analyse a project: sample the plot, fetch Locatan, build measurements, checks and characteristic results."""
+"""Analyse a project: sample the plot, fetch Locatan, build measurements, checks and characteristic results.
+
+Fetching is slow (seconds) and done on a copy of the project; the results are then merged into the
+latest saved project in one quick step (store.update_project), so nothing entered meanwhile is lost.
+"""
 
 from __future__ import annotations
 
@@ -52,31 +56,62 @@ def _have(p: Project, keys: list[str]) -> bool:
     return all(k in p.measurements and p.measurements[k].status != "failed" for k in keys)
 
 
-async def analyse(p: Project) -> Project:
-    """Everything: all report fields, then the criteria checks."""
+# ---------- Fetch (slow, on a copy) and merge (fast, on the latest saved project) ----------
+
+
+async def fetch_all(p: Project) -> None:
+    """Every report field: the sample points, the centroid fields and the slow group."""
     async with httpx.AsyncClient() as client:
-        await _fetch_samples(client, p)
         await asyncio.gather(
+            _fetch_samples(client, p),
             _fetch_centroid(client, p, CENTROID_KEYS),
             _fetch_centroid(client, p, SLOW_KEYS, timeout=locatan.SLOW_TIMEOUT_S),
         )
-    if not p.rules:
-        p.rules = rules.preset_rules(p.preset)
-    recheck(p)
-    n_ok = sum(m.status == "ok" for m in p.measurements.values())
-    p.analysis_error = None if n_ok else "Locatan returned no data for this plot."
-    p.analysed_at = now_iso()
-    return p
 
 
-async def _fetch_needs(p: Project, cids: list[str]) -> None:
-    """Fetch only what these characteristics need and is not measured yet (Locatan answers are cached per point)."""
+async def fetch_needs(p: Project, cids: list[str]) -> None:
+    """Only what these cards need and is not measured yet. Sample points and centre point are asked
+    at the same time (Locatan answers are cached per point)."""
     needs = {n for cid in cids for n in characteristics.INFO[cid].needs}
+    jobs = []
     async with httpx.AsyncClient() as client:
         if "samples" in needs and (not p.samples or not _have(p, SAMPLE_KEYS)):
-            await _fetch_samples(client, p)
-        if "centroid" in needs and not _have(p, CENTROID_KEYS):
-            await _fetch_centroid(client, p, CENTROID_KEYS)
+            jobs.append(_fetch_samples(client, p))
+        if "centroid" in needs and not _have(p, characteristics.CARD_CENTROID_KEYS):
+            jobs.append(_fetch_centroid(client, p, characteristics.CARD_CENTROID_KEYS))
+        await asyncio.gather(*jobs)
+
+
+def merge_fetched(dst: Project, src: Project) -> None:
+    """Copy what a fetch on `src` (a copy) brought into `dst` (the latest saved project).
+    Only Locatan data: team values, rules, names and notes in `dst` are left as they are."""
+    dst.measurements.update(src.measurements)
+    if src.samples:
+        dst.samples, dst.sample_spacing_m = src.samples, src.sample_spacing_m
+    if not dst.jurisdictions:
+        dst.jurisdictions = src.jurisdictions
+
+
+_GROUPS = {"samples": ("the sample points", SAMPLE_KEYS), "centroid": ("the centre point", characteristics.CARD_CENTROID_KEYS)}
+
+
+def fetch_error(p: Project, cids: list[str]) -> str | None:
+    """A message when Locatan gave nothing at all for a group these cards need (timeout, rate limit),
+    so "No data" is read as "try again" rather than "no data exists"."""
+    needs = {n for cid in cids for n in characteristics.INFO[cid].needs}
+    msgs = []
+    for need in ("samples", "centroid"):
+        if need not in needs:
+            continue
+        where, keys = _GROUPS[need]
+        ms = [p.measurements.get(k) for k in keys]
+        if ms and all(m is not None and m.status == "failed" for m in ms):
+            why = next((m.notes for m in ms if m and m.notes), None)
+            msgs.append(f"Locatan did not answer for {where}{f' ({why})' if why else ''}.")
+    return " ".join(msgs) + " Run the analysis again in a minute." if msgs else None
+
+
+# ---------- Build (pure, fast) ----------
 
 
 def effective(p: Project) -> dict[str, Measurement]:
@@ -91,28 +126,61 @@ def _build(p: Project, cid: str, intent: str) -> CharacteristicResult:
     )
 
 
-async def analyse_characteristic(p: Project, cid: str, intent: str) -> CharacteristicResult:
-    """One card of the analysis flow. Call these one after another, not in parallel (each saves the project)."""
-    await _fetch_needs(p, [cid])
+def build_one(p: Project, cid: str, intent: str) -> CharacteristicResult:
     p.intent = intent  # type: ignore[assignment]
     result = _build(p, cid, intent)
     p.results[cid] = result
-    p.results_verdict = characteristics.verdict(list(p.results.values()))
+    p.results_verdict = characteristics.verdict(list(p.results.values()), p.dealbreakers)
+    p.analysis_error = fetch_error(p, [cid])
     p.analysed_at = now_iso()
     return result
 
 
-async def analyse_selection(p: Project, cids: list[str], intent: str) -> ResultsResponse:
-    """The whole configure-step selection at once. Results and verdict cover exactly `cids`:
-    a characteristic left out this time is dropped, so the verdict never counts stale cards."""
+def build_selection(p: Project, cids: list[str], intent: str, dealbreakers: list[str] | None = None) -> ResultsResponse:
+    """Results and verdict cover exactly `cids`: a card left out this time is dropped, so the
+    verdict never counts stale cards."""
     cids = list(dict.fromkeys(cids))
-    await _fetch_needs(p, cids)
+    if dealbreakers is not None:
+        p.dealbreakers = list(dict.fromkeys(dealbreakers))  # type: ignore[assignment]
     p.intent = intent  # type: ignore[assignment]
     p.results = {cid: _build(p, cid, intent) for cid in cids}
-    p.results_verdict = characteristics.verdict(list(p.results.values()))
+    p.results_verdict = characteristics.verdict(list(p.results.values()), p.dealbreakers)
+    p.analysis_error = fetch_error(p, cids)
     p.analysed_at = now_iso()
     refresh_area(p)
-    return ResultsResponse(results=p.results, verdict=p.results_verdict, area=p.area)
+    return ResultsResponse(results=p.results, verdict=p.results_verdict, dealbreakers=p.dealbreakers,
+                           area=p.area, error=p.analysis_error)
+
+
+def finish_analyse(p: Project) -> Project:
+    """After fetch_all: the team's criteria (if any), cards and area. No preset is added by itself."""
+    recheck(p)
+    n_ok = sum(m.status == "ok" for m in p.measurements.values())
+    p.analysis_error = None if n_ok else "Locatan returned no data for the drawn area."
+    p.analysed_at = now_iso()
+    return p
+
+
+# ---------- One-object helpers (scripts and tests; the routes fetch on a copy and merge) ----------
+
+
+async def analyse(p: Project) -> Project:
+    await fetch_all(p)
+    return finish_analyse(p)
+
+
+async def analyse_characteristic(p: Project, cid: str, intent: str) -> CharacteristicResult:
+    await fetch_needs(p, [cid])
+    return build_one(p, cid, intent)
+
+
+async def analyse_selection(p: Project, cids: list[str], intent: str,
+                            dealbreakers: list[str] | None = None) -> ResultsResponse:
+    await fetch_needs(p, list(dict.fromkeys(cids)))
+    return build_selection(p, cids, intent, dealbreakers)
+
+
+# ---------- Re-derive after edits ----------
 
 
 def refresh_area(p: Project) -> Project:
@@ -126,9 +194,9 @@ def recheck(p: Project) -> Project:
     """Re-run checks, cards and the area block on the stored data, without refetching Locatan.
     Called after every change to rules or team values."""
     ms = effective(p)
-    p.checks = rules.evaluate(p.rules, ms) if p.measurements or p.team_values else []
+    p.checks = rules.evaluate(p.rules, ms) if p.rules and (p.measurements or p.team_values) else []
     p.verdict = rules.verdict(p.checks) if p.checks else None
     if p.results:  # cards already shown: rebuild them with the same intent, so a team value shows at once
         p.results = {cid: _build(p, cid, p.intent) for cid in p.results}
-        p.results_verdict = characteristics.verdict(list(p.results.values()))
+        p.results_verdict = characteristics.verdict(list(p.results.values()), p.dealbreakers)
     return refresh_area(p)
