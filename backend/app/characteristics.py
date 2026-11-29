@@ -80,14 +80,18 @@ SLOPE_FILLS = {"flat": "#7CC49A", "gentle": "#E9D27A", "steep": "#EBA55E", "very
 
 # Thresholds per building intent. Defaults to be tuned by the team; never presented as rules of law.
 # terrain: (median % slope for good, median % slope above which it is a red flag)
-TERRAIN = {"house": (12, 30), "extension": (12, 30), "agricultural": (15, 35)}
+TERRAIN = {"house": (12, 30), "extension": (12, 30), "agricultural": (15, 35), "small-block": (10, 25)}
 # elevation: height difference across the plot in metres (good up to, red flag above)
-ELEVATION = {"house": (10, 30), "extension": (5, 20), "agricultural": (15, 40)}
+ELEVATION = {"house": (10, 30), "extension": (5, 20), "agricultural": (15, 40), "small-block": (8, 25)}
 # electricity: straight-line distance to the nearest substation (good up to, red flag above), metres
-ELECTRICITY = {"house": (2000, 10_000), "extension": (2000, 10_000), "agricultural": (3000, 15_000)}
+ELECTRICITY = {"house": (2000, 10_000), "extension": (2000, 10_000), "agricultural": (3000, 15_000),
+               "small-block": (1500, 8000)}
 # road: straight-line distance to the nearest motorway, trunk or primary road (good up to, red flag above), metres.
 # A house is reached by local streets, so a main road a few km away is normal; heavy farm traffic needs it closer.
-ROAD = {"house": (5000, 15_000), "extension": (5000, 15_000), "agricultural": (2000, 10_000)}
+ROAD = {"house": (5000, 15_000), "extension": (5000, 15_000), "agricultural": (2000, 10_000), "small-block": (3000, 10_000)}
+# The frontend's house types share the thresholds above: one or two homes are judged as a house.
+for _t in (TERRAIN, ELEVATION, ELECTRICITY, ROAD):
+    _t["single-family"] = _t["semi-detached"] = _t["house"]
 FLOOD_NEAR_M = 200  # dry plot, but flooded ground this close: look at
 NATURA_NEAR_M = 500
 STEEP_PCT = 25  # a sample point steeper than this counts as steep

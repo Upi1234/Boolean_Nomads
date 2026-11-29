@@ -7,7 +7,13 @@ type PaddingOptions = { top: number; bottom: number; left: number; right: number
 import { bbox, featureCollection, lineString } from '@turf/turf'
 import { DASHBOARD, leftInsetOf, useApp, type Analysis } from '../store'
 import { setLeftInset } from './mapHandle'
-import { formatArea, formatLength, plotPolygon, plotStats, resultLayer, type LngLat } from '../data/analysis'
+import { formatDrawnArea, formatLength, plotPolygon, plotStats, type CharacteristicId, type LngLat, type ResultLayer } from '../data/analysis'
+
+/** The backend's map layer for a result of the current report (null: none to show). */
+function resultLayer(reportId: string | null, id: CharacteristicId): ResultLayer | null {
+  if (!reportId) return null
+  return useApp.getState().reports.find((r) => r.id === reportId)?.results?.[id]?.layer ?? null
+}
 
 /* MapLibre side of the analysis flow: drawing, plot outline, result layers, camera. */
 
@@ -190,7 +196,7 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
       // Live area label at the plot's centre while drawing (board 1).
       const stats = drawing ? plotStats(a.vertices) : null
       if (stats) {
-        const html = areaLabelHtml(formatArea(stats.area), formatLength(stats.perimeter))
+        const html = areaLabelHtml(formatDrawnArea(stats.area), formatLength(stats.perimeter))
         if (!areaMarker) areaMarker = new maplibregl.Marker({ element: el(html), anchor: 'center' }).setLngLat(stats.center).addTo(map)
         else {
           areaMarker.getElement().innerHTML = html
@@ -205,7 +211,7 @@ export function useAnalysisMap(map: maplibregl.Map | null, ready: boolean) {
       const layerChanged = !prev || prev.selectedResultId !== a.selectedResultId || prev.layerVisible !== a.layerVisible || prev.vertices !== a.vertices || prev.stage !== a.stage
       if (layerChanged) {
         clearLabels()
-        const layer = a.stage === 'results' && a.layerVisible && a.selectedResultId ? resultLayer(a.selectedResultId, a.vertices) : null
+        const layer = a.stage === 'results' && a.layerVisible && a.selectedResultId ? resultLayer(a.reportId, a.selectedResultId) : null
         src(map, 'an-result').setData(layer?.features ?? EMPTY)
         for (const l of layer?.labels ?? []) {
           const { html, anchor, offset } = resultLabel(l.kind, l.text)

@@ -105,7 +105,8 @@ class Sample(BaseModel):
 
 CharacteristicId = Literal["terrain", "elevation", "flood", "electricity", "water", "road", "land", "protected"]
 ResultStatus = Literal["good", "look", "flag", "unknown"]
-Intent = Literal["house", "extension", "agricultural"]
+# The frontend's house types (data/analysis.ts INTENTS) plus the earlier three, kept for saved projects.
+Intent = Literal["single-family", "semi-detached", "small-block", "house", "extension", "agricultural"]
 
 
 class _Camel(BaseModel):

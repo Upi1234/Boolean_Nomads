@@ -1,5 +1,5 @@
 import { useApp } from '../../store'
-import { RESULTS, charById, type ResultStatus } from '../../data/analysis'
+import { charById, type Result, type ResultStatus } from '../../data/analysis'
 import { STATUS_STYLE } from '../../data/reportData'
 import { FLOAT } from '../ui'
 import { BubbleIcon, CharIcon, CloseIcon, InfoIcon, StarIcon } from './icons'
@@ -18,10 +18,16 @@ export function DetailPanel() {
   const id = useApp((s) => s.analysis.selectedResultId)
   const layerVisible = useApp((s) => s.analysis.layerVisible)
   const starred = useApp((s) => (id ? s.analysis.starred.includes(id) : false))
+  const result = useApp((s) => (id ? s.reports.find((x) => x.id === s.analysis.reportId)?.results?.[id] : undefined))
   const { selectResult, toggleResultLayer, toggleStar, setTool } = useApp.getState()
   if (!id) return null
-  const r = RESULTS[id]
   const c = charById(id)
+  // No result (run failed, or a report from before real data): say so, never show a figure.
+  const r: Result = result ?? {
+    id, status: 'unknown', summary: 'No data', metric: 'No data', metricCaption: 'not analysed',
+    meaning: 'There is no result for this characteristic. Run the analysis again.', rows: [], sourceLine: '',
+    measurements: [], layer: null,
+  }
 
   return (
     <section
@@ -80,14 +86,14 @@ export function DetailPanel() {
             <BubbleIcon />
             Comment on this
           </button>
-          <button
+          {r.layer && <button
             type="button"
             aria-pressed={layerVisible}
             onClick={toggleResultLayer}
             className="h-9 flex items-center px-3.5 rounded-lg [box-shadow:#0000001F_0px_0px_0px_0.5px,#00000014_0px_1px_2px] bg-white font-medium text-black text-xs/4 cursor-pointer"
           >
             {layerVisible ? 'Hide layer' : 'Show layer'}
-          </button>
+          </button>}
         </div>
       </div>
     </section>

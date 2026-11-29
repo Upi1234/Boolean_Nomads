@@ -1,16 +1,14 @@
-import { bbox, distance } from '@turf/turf'
 import { emptyEdits, type Project, type Report, type ReportEdits, type ThreadMessage } from '../store'
 import { projectLocation } from '../lib/project'
 import {
   INTENTS,
-  RESULTS,
   RESULTS_ORDER,
   charById,
   formatArea,
+  formatDrawnArea,
   formatLength,
-  plotPolygon,
   plotStats,
-  verdict,
+  verdictView,
   type CharacteristicId,
   type ResultStatus,
 } from './analysis'
@@ -22,6 +20,7 @@ export const STATUS_STYLE: Record<ResultStatus, { label: string; fg: string; bg:
   good: { label: 'Good', fg: '#1F6B3E', bg: '#DDF2E5', dot: '#2E9E5B' },
   look: { label: 'Look at', fg: '#7A5600', bg: '#FDF1CF', dot: '#E3A008' },
   flag: { label: 'Red flag', fg: '#9B1C1C', bg: '#FBE3E3', dot: '#D64545' },
+  unknown: { label: 'No data', fg: '#4A4A4A', bg: '#EDEDED', dot: '#9E9E9E' },
 }
 
 export const DISCLAIMER = 'Preliminary desk assessment — not a substitute for a topographic survey or geotechnical study.'
@@ -70,6 +69,9 @@ export interface ReportDocData {
   area: string
   perimeter: string
   verdict: { title: string; summary: string; dot: string; tint: string }
+  /** Shown under the verdict: Locatan did not answer for part of the run, and/or the drawn
+   *  outline disagrees with the stated plot area. */
+  notice: string | null
   snapshot: string | null
   intro: string
   sections: ReportSectionData[]
@@ -86,28 +88,15 @@ export const reportTitle = (r: Report) => r.edits?.title?.trim() || r.plotName
 /** Words like "estimate" / "to confirm" in a source mark a modelled or unconfirmed figure. */
 const isEstimate = (s: string) => /estimate|to confirm/i.test(s)
 
-/* ---------- Chart data (mock until the real data is wired; labelled "estimate" in the PDF) ---------- */
-
-const SLOPE_CLASSES: SlopeChart['classes'] = [
-  { label: '0–8%', pct: 28, color: '#7CC49A' },
-  { label: '8–15%', pct: 24, color: '#E9D27A' },
-  { label: '15–25%', pct: 18, color: '#EBA55E' },
-  { label: '>25%', pct: 30, color: '#D96B6B' },
-]
-
-/** Smooth rise from the lowest to the highest point, with a little terrain wobble. */
-function elevationProfile(length: number, min: number, max: number): [number, number][] {
-  const n = 24
-  return Array.from({ length: n + 1 }, (_, i) => {
-    const t = i / n
-    const ease = t * t * (3 - 2 * t)
-    const wobble = Math.sin(t * Math.PI * 3) * 0.6 * (1 - Math.abs(0.5 - t) * 2)
-    const h = Math.min(max, Math.max(min, min + (max - min) * ease + wobble))
-    return [Math.round(length * t * 10) / 10, Math.round(h * 10) / 10]
-  })
-}
-
 /* ---------- Builder ---------- */
+
+/** "1,025 m² stated · ≈ 3,800 m² drawn": the drawn outline is never presented as the plot. */
+function areaText(report: Report, drawnM2: number | null) {
+  const drawn = report.area?.drawn.value
+  const drawnText = typeof drawn === 'number' ? `≈ ${formatArea(drawn)} drawn` : drawnM2 ? `${formatDrawnArea(drawnM2)} drawn` : '—'
+  const stated = report.area?.stated
+  return stated && typeof stated.value === 'number' ? `${formatArea(stated.value)} stated · ${drawnText}` : drawnText
+}
 
 const pdfDate = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 
@@ -117,8 +106,16 @@ export function buildReportData(report: Report, project: Project | undefined, me
   const visible = RESULTS_ORDER.filter((id) => report.queue.includes(id) && !edits.hidden.includes(id))
 
   const sections: ReportSectionData[] = visible.map((id) => {
-    const r = RESULTS[id]
+    const r = report.results?.[id]
     const c = charById(id)
+    if (!r) {
+      // No result (the run failed, or a report from before real data): an open item, no figure.
+      return {
+        id, title: c.title, status: 'unknown' as const, summary: 'No data', metric: 'No data', caption: 'not analysed',
+        meaning: report.error ?? 'No result for this characteristic. Run the analysis again.', rows: [],
+        source: c.source, sourceLine: 'none', estimate: false, note: edits.charNotes[id]?.trim() ?? '',
+      }
+    }
     return {
       id,
       title: c.title,
@@ -136,27 +133,15 @@ export function buildReportData(report: Report, project: Project | undefined, me
   })
 
   const has = (id: CharacteristicId) => visible.includes(id)
+  const ch = report.charts
 
-  // Slope classes and the elevation profile are modelled from the summary figures (estimate).
-  const slope: SlopeChart | null = edits.charts.slope && has('terrain') ? { classes: SLOPE_CLASSES, source: 'CNIG · MDT02 · slope classes estimated' } : null
-
-  let elevation: ElevationChart | null = null
-  if (edits.charts.elevation && has('elevation')) {
-    const poly = plotPolygon(report.vertices)
-    const [w, s, e, n] = poly ? bbox(poly) : [0, 0, 0, 0]
-    const length = poly ? Math.max(10, Math.round(distance([w, s], [e, n], { units: 'meters' }))) : 50
-    const [min, max] = [316, 330]
-    elevation = { points: elevationProfile(length, min, max), min, max, length, source: 'CNIG · MDT02 · profile shape estimated' }
-  }
-
-  const utilityItems: UtilitiesChart['items'] = []
-  if (has('electricity')) {
-    utilityItems.push({ label: 'Low-voltage line', metres: 38, estimate: true })
-    utilityItems.push({ label: 'Substation', metres: 900, estimate: true })
-  }
-  if (has('water')) utilityItems.push({ label: 'Water main', metres: 6, estimate: true })
+  // Charts only from the backend's real sample points and measurements; none when it sent none.
+  const slope: SlopeChart | null = edits.charts.slope && has('terrain') && ch?.slope ? { classes: ch.slope.classes, source: ch.slope.source } : null
+  const elevation: ElevationChart | null = edits.charts.elevation && has('elevation') && ch?.elevation ? ch.elevation : null
   const utilities: UtilitiesChart | null =
-    edits.charts.utilities && utilityItems.length ? { items: utilityItems, source: 'OpenStreetMap power data · Municipal data · estimates' } : null
+    edits.charts.utilities && ch?.distances && (has('electricity') || has('road'))
+      ? { items: ch.distances.items.map((d) => ({ ...d, estimate: false })), source: ch.distances.source }
+      : null
 
   const i = report.intent
   const houseType = i?.intent ? (INTENTS.find((x) => x.id === i.intent)?.title ?? '—') : null
@@ -169,8 +154,8 @@ export function buildReportData(report: Report, project: Project | undefined, me
         }
       : null
 
-  const v = verdict(report.queue)
-  const sources = Array.from(new Set(sections.map((s) => s.sourceLine)))
+  const v = verdictView(report.verdict, report.error)
+  const sources = Array.from(new Set(sections.map((s) => s.sourceLine).filter((s) => s && s !== 'none')))
 
   return {
     title: reportTitle(report),
@@ -178,9 +163,11 @@ export function buildReportData(report: Report, project: Project | undefined, me
     plotName: report.plotName,
     location: project ? projectLocation(project) : '',
     date: pdfDate(report.startedAt),
-    area: stats ? formatArea(stats.area) : '—',
+    area: areaText(report, stats?.area ?? null),
     perimeter: stats ? formatLength(stats.perimeter) : '—',
     verdict: { title: v.title, summary: v.summary, dot: v.dot, tint: v.tint },
+    // Without a verdict the error is already its summary.
+    notice: [report.verdict ? report.error : null, report.area?.note].filter(Boolean).join(' ') || null,
     snapshot: report.snapshot ?? null,
     intro: edits.intro.trim(),
     sections,

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useApp, type Report, type ReportEdits } from '../../store'
-import { RESULTS, RESULTS_ORDER, charById, type CharacteristicId } from '../../data/analysis'
+import { RESULTS_ORDER, charById, type CharacteristicId, type Result } from '../../data/analysis'
 import { reportEdits, reportFileName, reportTitle } from '../../data/reportData'
 import { CloseIcon, DocIcon, SpinnerIcon } from '../icons'
 import { downloadBlob, renderReportPdf } from './pdf'
@@ -226,6 +226,7 @@ function EditMode({ report }: { report: Report }) {
           {pane !== 'general' && pane !== 'charts' && (
             <CharacteristicPane
               id={pane}
+              result={report.results?.[pane]}
               hidden={draft.hidden.includes(pane)}
               note={draft.charNotes[pane] ?? ''}
               onHidden={(h) => patch({ hidden: h ? [...draft.hidden, pane] : draft.hidden.filter((x) => x !== pane) })}
@@ -240,18 +241,19 @@ function EditMode({ report }: { report: Report }) {
 
 function CharacteristicPane({
   id,
+  result: r,
   hidden,
   note,
   onHidden,
   onNote,
 }: {
   id: CharacteristicId
+  result: Result | undefined
   hidden: boolean
   note: string
   onHidden: (hidden: boolean) => void
   onNote: (note: string) => void
 }) {
-  const r = RESULTS[id]
   const c = charById(id)
   return (
     <div className="flex flex-col gap-4 max-w-[520px]">
@@ -259,9 +261,9 @@ function CharacteristicPane({
         <h3 className="font-medium text-ui-fg text-[15px]/5">{c.title}</h3>
         {/* Analysis values: read-only. */}
         <div className="flex flex-col p-3 gap-1 rounded-lg bg-ui-surface">
-          <div className="font-semibold text-ui-fg text-[18px]/6">{r.metric}</div>
-          <div className="text-ui-fg-secondary text-[12px]/4">{r.summary}</div>
-          <div className="text-ui-fg-muted text-[11px]/3.5">{r.sourceLine}</div>
+          <div className="font-semibold text-ui-fg text-[18px]/6">{r?.metric ?? 'No data'}</div>
+          <div className="text-ui-fg-secondary text-[12px]/4">{r?.summary ?? 'No result for this characteristic. Run the analysis again.'}</div>
+          {r?.sourceLine && <div className="text-ui-fg-muted text-[11px]/3.5">{r.sourceLine}</div>}
         </div>
         <p className="text-ui-fg-muted text-[11px]/3.5">Analysis values are read-only.</p>
       </div>

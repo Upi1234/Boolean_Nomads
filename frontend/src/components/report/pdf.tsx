@@ -43,6 +43,8 @@ const s = StyleSheet.create({
   verdictDot: { width: 10, height: 10, borderRadius: 5, marginRight: 10 },
   verdictTitle: { fontSize: 12, fontFamily: 'Helvetica-Bold' },
   verdictSummary: { fontSize: 9, color: SECONDARY, marginTop: 1 },
+  // Locatan did not answer for part of the run, or the drawn and stated areas disagree.
+  notice: { marginTop: 8, padding: 8, borderRadius: 6, backgroundColor: '#FDF1CF', color: '#7A5600', fontSize: 8.5 },
   // The snapshot is 640×360 (16:9) and the text column is 507pt wide.
   snapshot: { marginTop: 14, width: 507, height: 285, borderRadius: 6 },
   snapshotEmpty: { marginTop: 14, height: 120, borderRadius: 6, backgroundColor: PANEL, alignItems: 'center', justifyContent: 'center' },
@@ -108,6 +110,7 @@ function Cover({ d }: { d: ReportDocData }) {
           <Text style={s.verdictSummary}>{t(d.verdict.summary)}</Text>
         </View>
       </View>
+      {d.notice && <Text style={s.notice}>{t(d.notice)}</Text>}
       {d.snapshot ? (
         <>
           <Image src={d.snapshot} style={s.snapshot} />

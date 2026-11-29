@@ -11,14 +11,17 @@ import {
   ANALYSIS_ORDER,
   DEFAULT_SELECTED,
   plotPolygon,
-  verdictLevel,
+  verdictLevelOf,
+  type ApiVerdict,
   type CharacteristicId,
   INTENTS,
   type Floors,
   type IntentId,
   type LngLat,
+  type Results,
   type VerdictLevel,
 } from './data/analysis'
+import { analysePlot, type AnalysisResult, type ApiArea, type ApiCharts } from './lib/api'
 
 /* ---------- Types ---------- */
 
@@ -151,7 +154,31 @@ export interface Report {
   snapshot?: string | null
   edits?: ReportEdits
   editedAt?: number | null
+  /* From the backend (lib/api.ts). Absent while generating, and on reports made before the
+     analysis was wired to real data: those show "No data", never made-up figures. */
+  backendId?: string
+  results?: Results
+  verdict?: ApiVerdict
+  area?: ApiArea | null
+  charts?: ApiCharts | null
+  /** The run failed, or Locatan did not answer: shown in place of the verdict. */
+  error?: string | null
 }
+
+/** Reports whose backend request is running in this page (lost on reload, by design). */
+const inFlight = new Set<string>()
+
+/** The page is closing or reloading: the browser cancels running requests, which is not a
+ *  failure to record. The next page load asks again (AnalysisFlow → runReport). */
+let leaving = false
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', () => (leaving = true))
+  window.addEventListener('pagehide', () => (leaving = true))
+  window.addEventListener('pageshow', () => (leaving = false)) // back/forward cache restore
+}
+
+/** The report's verdict level for chips and dots (null until it has one). */
+export const reportLevel = (r: Report | undefined): VerdictLevel | null => verdictLevelOf(r?.verdict)
 
 export interface LeftColumn {
   open: boolean
@@ -285,7 +312,7 @@ function normalize(p: Project): Project {
     name: nextPlotName([], p.location),
     vertices: analysis.vertices,
     area: poly ? turfArea(poly) : 0,
-    verdict: verdictLevel(analysis.queue),
+    verdict: null, // made before real data: re-run to get a verdict
     createdAt: p.updatedAt,
   }
   const report: Report = {
@@ -356,12 +383,13 @@ function saveActive(s: AppState): Partial<AppState> {
   const contentChanged =
     a !== p.analysis || s.searchResult !== p.pins.search || s.messages !== p.pins.messages || s.plots !== p.plots || s.reports !== p.reports
   const reported = a.queue.length > 0 && a.resolved >= a.queue.length
+  const current = a.reportId ? s.reports.find((r) => r.id === a.reportId) : undefined
   const next: Project = {
     ...p,
     updatedAt: contentChanged ? Date.now() : p.updatedAt,
     plot: a.closed ? plotPolygon(a.vertices) : null,
     analysis: a,
-    verdict: reported ? verdictLevel(a.queue) : null,
+    verdict: reported ? reportLevel(current) : null,
     pins: { search: s.searchResult, messages: s.messages, commentOpen: s.commentOpen, resolved: s.resolved },
     mapView: { center: s.mapCenter, zoom: s.mapZoom },
     location: s.searchResult?.name ?? p.location,
@@ -457,6 +485,9 @@ interface AppState {
   toggleLeft: () => void
   /** Opens a report's document in the viewer (and shows the report on the map). */
   openReport: (id: string, mode?: ReportViewerState['mode']) => void
+  /** A result card in the left column: shows its report on the map, the detail panel and its
+   *  layer. The same card again closes it. */
+  showResult: (reportId: string, id: CharacteristicId) => void
   setViewerMode: (mode: ReportViewerState['mode']) => void
   closeViewer: () => void
   /** Saves the editable parts of a report (title, notes, visibility, charts). */
@@ -503,6 +534,11 @@ interface AppState {
   resolveNext: () => void
   /** Last characteristic resolved: report done, plot saved to the list. */
   finishReport: () => void
+  /** The backend's answer for a report (or why there is none). */
+  receiveResults: (reportId: string, out: AnalysisResult | null, error?: string) => void
+  /** Asks the backend for a generating report's results, unless a request is already running
+   *  (after a page reload none is: the animation calls this again). */
+  runReport: (reportId: string) => void
   backToConfigure: () => void
   selectResult: (id: CharacteristicId | null) => void
   toggleResultLayer: () => void
@@ -659,6 +695,18 @@ export const useApp = create<AppState>()(
           if (!r) return
           set({ selectedReportId: r.id, selectedPlot: r.plotId, viewer: r.status === 'done' ? { reportId: r.id, mode } : null })
           showReportOnMap(r)
+        },
+
+        showResult: (reportId, id) => {
+          const s = get()
+          const r = s.reports.find((x) => x.id === reportId)
+          if (!r || r.status !== 'done') return
+          const again = s.analysis.reportId === reportId && s.analysis.selectedResultId === id
+          set({ selectedReportId: r.id, selectedPlot: r.plotId, viewer: null })
+          if (s.analysis.reportId !== reportId || s.analysis.stage !== 'results') showReportOnMap(r)
+          if (get().analysis.reportId !== reportId) return // busy drawing or generating: leave it
+          const hasLayer = !!r.results?.[id]?.layer
+          set((s2) => ({ analysis: { ...s2.analysis, selectedResultId: again ? null : id, layerVisible: !again && hasLayer } }))
         },
 
         setViewerMode: (mode) => set((s) => (s.viewer ? { viewer: { ...s.viewer, mode } } : {})),
@@ -909,7 +957,39 @@ export const useApp = create<AppState>()(
               },
             }
           })
+          // Real data: the generating animation waits for this answer (AnalysisFlow).
+          const id = get().analysis.reportId
+          if (id) get().runReport(id)
         },
+
+        runReport: (reportId) => {
+          if (inFlight.has(reportId)) return
+          const report = get().reports.find((r) => r.id === reportId && r.status === 'generating')
+          if (!report || report.results !== undefined || report.error) return
+          inFlight.add(reportId)
+          analysePlot(report.plotName, report.vertices, report.queue, report.intent?.intent ?? null)
+            .then((out) => get().receiveResults(reportId, out))
+            .catch((e: unknown) => {
+              if (leaving) return // cancelled by a reload, not failed: asked again on the next load
+              get().receiveResults(reportId, null, e instanceof Error ? e.message : 'The analysis failed')
+            })
+            .finally(() => inFlight.delete(reportId))
+        },
+
+        // Fills the report wherever it lives: the user may have switched tabs while it ran.
+        receiveResults: (reportId, out, error) =>
+          set((s) => {
+            const fill = (r: Report): Report =>
+              r.id !== reportId
+                ? r
+                : out
+                  ? { ...r, backendId: out.projectId, results: out.results, verdict: out.verdict, area: out.area, charts: out.charts, error: out.error }
+                  : { ...r, results: {}, error: error ?? 'The analysis failed' }
+            const projects = Object.fromEntries(
+              Object.entries(s.projects).map(([id, p]) => [id, p.reports?.some((r) => r.id === reportId) ? { ...p, reports: p.reports.map(fill) } : p]),
+            )
+            return { reports: s.reports.map(fill), projects }
+          }),
 
         resolveNext: () =>
           set((s) => ({ analysis: { ...s.analysis, resolved: Math.min(s.analysis.queue.length, s.analysis.resolved + 1) } })),
@@ -919,7 +999,7 @@ export const useApp = create<AppState>()(
             const a = s.analysis
             const r = s.reports.find((x) => x.id === a.reportId)
             if (!r) return { analysis: { ...a, stage: 'results' } }
-            const verdict = verdictLevel(r.queue)
+            const verdict = reportLevel(r)
             const poly = plotPolygon(r.vertices)
             const m2 = poly ? turfArea(poly) : 0
             const existing = s.plots.find((p) => p.id === r.plotId)

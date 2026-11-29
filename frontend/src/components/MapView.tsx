@@ -70,7 +70,10 @@ const style: StyleSpecification = {
 }
 
 /** Demo-plot overlays, hidden while the analysis flow runs. */
-const DEMO_LAYERS = ['plot-line', 'slope-fill'] as const
+const DEMO_LAYERS = ['plot-line'] as const
+/** Placeholder geometry with invented values (data/plot.ts): never shown, real layers come from
+ *  each report's results (lib/analysisMap.ts). */
+const PLACEHOLDER_LAYERS = ['slope-fill', 'best-zone-line'] as const
 
 /** The Catalonia outline shows only when zoomed out, to show where analysis is available. */
 const BOUNDARY_MAX_ZOOM = 9
@@ -287,9 +290,9 @@ export function MapView() {
     map.setLayoutProperty('labels-places', 'visibility', labels)
     // Demo overlays exist only inside Catalonia; elsewhere they stay hidden.
     for (const id of DEMO_LAYERS) map.setLayoutProperty(id, 'visibility', vis(!analysing && coverage === 'full'))
-    map.setLayoutProperty('best-zone-line', 'visibility', vis(!analysing))
+    for (const id of PLACEHOLDER_LAYERS) map.setLayoutProperty(id, 'visibility', 'none')
     plotLabelRef.current?.getElement().classList.toggle('hidden', analysing)
-    zoneLabelRef.current?.getElement().classList.toggle('hidden', analysing)
+    zoneLabelRef.current?.getElement().classList.add('hidden')
   }, [map, ready, view, coverage, analysing])
 
   // The map stays full width under the left column; the column's width is the map's left

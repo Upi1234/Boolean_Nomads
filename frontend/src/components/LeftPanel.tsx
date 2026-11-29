@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { byNewest, onActivate, useApp, type Report, type SavedPlot } from '../store'
-import { VERDICT_CHIP, formatArea, verdictLevel } from '../data/analysis'
-import { reportTitle } from '../data/reportData'
+import { byNewest, onActivate, reportLevel, useApp, type Report, type SavedPlot } from '../store'
+import { VERDICT_CHIP, charById, formatDrawnArea, orderResults } from '../data/analysis'
+import { STATUS_STYLE, reportTitle } from '../data/reportData'
 import { projectLocation } from '../lib/project'
 import { LEFT_PANEL_W, PANEL_EASE, PANEL_MS, mapHandle } from '../lib/mapHandle'
 import { DocIcon, HexagonIcon, MoreIcon, SmallChevronIcon, SpinnerIcon } from './icons'
@@ -116,7 +116,7 @@ function ReportRow({ report }: { report: Report }) {
   const { openReport, deleteReport } = useApp.getState()
   const menu = useRowMenu()
   const generating = report.status === 'generating'
-  const chip = VERDICT_CHIP[verdictLevel(report.queue)]
+  const chip = report.error && !report.verdict ? { ...VERDICT_CHIP.none, label: report.error } : VERDICT_CHIP[reportLevel(report) ?? 'none']
   const title = reportTitle(report)
   const edited = report.editedAt ? `Edited ${ago(report.editedAt)}` : null
 
@@ -133,6 +133,7 @@ function ReportRow({ report }: { report: Report }) {
   ]
 
   return (
+    <>
     <div className={`${ROW} ${rowState(selected)}`} onContextMenu={generating ? undefined : menu.onContextMenu}>
       <button
         type="button"
@@ -166,6 +167,50 @@ function ReportRow({ report }: { report: Report }) {
         )}
       </div>
       <RowMenu at={menu.at} label={`${title} options`} items={items} onClose={menu.close} />
+    </div>
+    {selected && !generating && <ResultCards report={report} />}
+    </>
+  )
+}
+
+/** The selected report's results: click one for its detail panel and map layer. */
+function ResultCards({ report }: { report: Report }) {
+  const active = useApp((s) => (s.analysis.reportId === report.id ? s.analysis.selectedResultId : null))
+  const { showResult } = useApp.getState()
+  const results = report.results ?? {}
+  const ids = orderResults(report.queue, true, results)
+  return (
+    <div className="flex flex-col pl-5 pb-1.5">
+      {report.error && (
+        // Locatan did not answer (part of) the run: "No data" below means "try again".
+        <p role="status" className="mx-2 my-1 py-1.5 px-2 rounded-md bg-[#FDF1CF] text-[#7A5600] text-[11px]/3.5">
+          {report.error}
+        </p>
+      )}
+      <ul className="flex flex-col" aria-label={`Results of ${reportTitle(report)}`}>
+      {ids.map((id) => {
+        const r = results[id]
+        const st = STATUS_STYLE[r?.status ?? 'unknown']
+        const on = active === id
+        return (
+          <li key={id} className="flex flex-col">
+          <button
+            type="button"
+            aria-current={on}
+            onClick={() => showResult(report.id, id)}
+            title={r ? `${charById(id).title}: ${r.summary}` : `${charById(id).title}: no data`}
+            className={`flex items-start py-1.5 pl-3 pr-2 gap-2 rounded-md text-left cursor-pointer ${on ? ACTIVE_TILE : 'hover:bg-ui-track'}`}
+          >
+            <span className="size-2 mt-1 rounded-full shrink-0" style={{ backgroundColor: st.dot }} aria-label={st.label} role="img" />
+            <span className="flex flex-col min-w-0">
+              <span className={`text-ui-fg text-[12px]/4 ${on ? 'font-medium' : ''}`}>{charById(id).title}</span>
+              <span className="truncate text-ui-fg-muted text-[11px]/3.5">{r ? r.summary : 'No data'}</span>
+            </span>
+          </button>
+          </li>
+        )
+      })}
+      </ul>
     </div>
   )
 }
@@ -238,7 +283,7 @@ function PlotRow({ plot }: { plot: SavedPlot }) {
           </span>
         </div>
         <div className="flex items-center pr-1.5 shrink-0">
-          <span className="px-1 text-ui-fg-muted text-[12px]/4 whitespace-nowrap group-hover/row:hidden group-focus-within/row:hidden">{formatArea(plot.area)}</span>
+          <span className="px-1 text-ui-fg-muted text-[12px]/4 whitespace-nowrap group-hover/row:hidden group-focus-within/row:hidden">{formatDrawnArea(plot.area)}</span>
           <MoreButton label={`${plot.name} options`} onClick={menu.openFrom} />
         </div>
         <RowMenu at={menu.at} label={`${plot.name} options`} items={items} onClose={menu.close} />
@@ -246,8 +291,8 @@ function PlotRow({ plot }: { plot: SavedPlot }) {
       {expanded && (
         <dl className="flex flex-col pl-[50px] pr-3 pt-0.5 pb-1.5 gap-0.5 text-ui-fg-muted text-[12px]/4">
           <div className="flex gap-1.5">
-            <dt className="sr-only">Area</dt>
-            <dd>{formatArea(plot.area)}</dd>
+            <dt className="sr-only">Drawn area</dt>
+            <dd>{formatDrawnArea(plot.area)}</dd>
           </div>
           <div className="flex gap-1.5">
             <dt className="sr-only">Location</dt>
