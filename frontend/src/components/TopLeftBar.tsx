@@ -7,7 +7,6 @@ import { projectLocation } from '../lib/project'
 import { mapHandle } from '../lib/mapHandle'
 import { CaretIcon, LogoIcon, PanelToggleIcon } from './icons'
 import { InlineName } from './InlineName'
-import { SearchButton } from './SearchBox'
 import { FLOAT, MOD, Menu, Tooltip, useDismiss } from './ui'
 
 /** Bumped by "Rename project" in the column's ⋯ menu; reset right after so a header that
@@ -98,10 +97,6 @@ export function ProjectHeader({ variant }: { variant: 'card' | 'column' }) {
           <InlineName value={project.name} onRename={(name) => renameProject(project.id, name)} editTick={renameTick} />
         </div>
         <PlotMenu />
-      </div>
-      {/* Search: opens the search card under this section. */}
-      <div className="shrink-0 -mr-2">
-        <SearchButton />
       </div>
       <div className="relative group shrink-0">
         <button

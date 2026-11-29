@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { isTyping, useApp } from '../store'
 import {
   CadastralUnavailableError,
@@ -10,7 +10,7 @@ import {
   type Suggestion,
 } from '../lib/geocode'
 import { SearchIcon } from './icons'
-import { ACTIVE_TILE, FLOAT, Tooltip } from './ui'
+import { ACTIVE_TILE, FLOAT } from './ui'
 
 const DEBOUNCE_MS = 300
 const MIN_CHARS = 3
@@ -57,33 +57,34 @@ function Spinner() {
   )
 }
 
-/* ---------- Collapsed: icon button in the top-left project section ---------- */
+/* ---------- Collapsed: a search bar at the top centre of the map ---------- */
 
-export function SearchButton() {
-  const open = useApp((s) => s.searchOpen)
-  const setOpen = useApp((s) => s.setSearchOpen)
+/** Where the search lives: the top centre of the map, always visible (the usual map pattern). */
+const PLACE = 'left-[calc(50%+var(--map-left,0px)/2)] -translate-x-1/2 transition-[left] duration-[220ms] ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none'
+const WIDTH = 'w-[min(400px,40vw)]'
+
+function SearchBar({ onOpen }: { onOpen: () => void }) {
   return (
-    <div className="relative group">
-      <button
-        id={BUTTON_ID}
-        type="button"
-        aria-label="Search"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className={`flex items-center justify-center rounded-lg shrink-0 size-8 cursor-pointer ${open ? ACTIVE_TILE : 'hover:bg-ui-track'}`}
-      >
-        <SearchIcon size={18} color={open ? 'var(--ui-fg)' : undefined} />
-      </button>
-      <Tooltip label="Search" shortcut="/" side="bottom" hidden={open} />
-    </div>
+    <button
+      id={BUTTON_ID}
+      type="button"
+      aria-label="Search an address or place"
+      aria-expanded={false}
+      onClick={onOpen}
+      className={`[font-synthesis:none] fixed z-40 top-3 ${PLACE} ${WIDTH} h-12 flex items-center pl-3.5 pr-3 gap-2.5 rounded-[13px] antialiased text-left cursor-text ${FLOAT}`}
+    >
+      <SearchIcon size={18} />
+      <span className="grow min-w-0 truncate text-ui-fg-muted text-[13px]/4">Search an address, town or cadastral reference</span>
+      <kbd className="shrink-0 px-1.5 rounded-[5px] bg-ui-track font-sans text-ui-fg-muted text-[11px]/4.5">/</kbd>
+    </button>
   )
 }
 
-/* ---------- Expanded: floating search card ---------- */
+/* ---------- Expanded: the search card, in the same place ---------- */
 
 /**
- * Always mounted: owns the "/" and Ctrl/⌘+K shortcuts, and renders the card while open.
- * The card opens under the top-left project section, left-aligned with it.
+ * Always mounted: owns the "/" and Ctrl/⌘+K shortcuts, and shows the search bar, or the card
+ * with the field and results while open.
  */
 export function SearchPanel() {
   const open = useApp((s) => s.searchOpen)
@@ -104,14 +105,10 @@ export function SearchPanel() {
   }, [setOpen])
 
   const close = useCallback(() => setOpen(false), [setOpen])
-  return open ? <SearchCard onClose={close} /> : null
+  return open ? <SearchCard onClose={close} /> : <SearchBar onOpen={() => setOpen(true)} />
 }
 
-/** Left edge of the top-left project section (left-3), which the card lines up with. */
-const CARD_LEFT = 12
-
 function SearchCard({ onClose }: { onClose: () => void }) {
-  const left = CARD_LEFT
   const goToPlace = useApp((s) => s.goToPlace)
   const recents = useApp((s) => s.recentSearches)
   const clearRecents = useApp((s) => s.clearRecentSearches)
@@ -129,9 +126,6 @@ function SearchCard({ onClose }: { onClose: () => void }) {
   /** Enter pressed while suggestions were still loading: pick the first one when they arrive. */
   const enterPending = useRef(false)
   const listId = useId()
-
-  // Grow out of the collapsed icon (its x position is the animation's start).
-  const [fromX] = useState(() => document.getElementById(BUTTON_ID)?.getBoundingClientRect().left ?? left)
 
   const showRecents = query.trim().length < MIN_CHARS
   const items: (Suggestion | Place)[] = (showRecents ? recents : status === 'done' ? suggestions : []).slice(0, MAX_ROWS)
@@ -258,10 +252,9 @@ function SearchCard({ onClose }: { onClose: () => void }) {
         e.preventDefault()
         onClose()
       }}
-      style={{ left, '--sv-from-x': `${fromX - left}px` } as CSSProperties}
-      className={`sv-search-card [font-synthesis:none] fixed z-50 top-[76px] w-[380px] rounded-[13px] overflow-hidden antialiased ${FLOAT}`}
+      className={`sv-search-card [font-synthesis:none] fixed z-50 top-3 ${PLACE} ${WIDTH} rounded-[13px] overflow-hidden antialiased ${FLOAT}`}
     >
-      <div className="flex items-center h-11 pl-3 pr-2 gap-2">
+      <div className="flex items-center h-12 pl-3.5 pr-2 gap-2.5">
         <SearchIcon size={18} />
         <input
           ref={inputRef}

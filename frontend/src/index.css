@@ -146,16 +146,13 @@ body {
 }
 
 /* Search card: grows out of the search icon in the tab bar (width + opacity, 180 ms). */
+/* The search card opens in place of the search bar (same spot, same width). */
 @keyframes sv-search-in {
   from {
-    width: 32px;
     opacity: 0;
-    transform: translateX(var(--sv-from-x, 0));
   }
   to {
-    width: 380px;
     opacity: 1;
-    transform: none;
   }
 }
 .sv-search-card {

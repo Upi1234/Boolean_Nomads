@@ -38,17 +38,19 @@ points to look at" to "Points to look at"). Never "buildable".
   and "New analysis".
 - **Project card** (top left, while the left column is closed): project name (rename inline,
   "Untitled analysis" at first), location line (the searched place, else the plot's coordinates)
-  with the project's plots, search, and the left-column toggle (Ctrl+\\).
+  with the project's plots, and the left-column toggle (Ctrl+\\).
 - **Top right:** Zoom menu (zoom in / out, zoom to plot, zoom to Catalonia) and Share (copies the
   page URL, "Copied"). No avatar: there are no accounts. A metric scale bar sits bottom left.
   The tab bar has no app menu: "+", the Dashboard tab and each tab's × cover it. Projects live in one browser today, so the link only reopens the
   project there (PLAN.md, Next).
-- **Search:** address and place search with recent searches. Public geocoders, called from the
+- **Search:** a search bar always visible at the top centre of the map ("Search an address, town
+  or cadastral reference", "/" or Ctrl+K). Clicking it opens the field in place, with recent
+  searches and results below; Escape closes it. Address and place search. Public geocoders, called from the
   browser, no keys (CartoCiudad, ICGC, Photon, Nominatim, Catastro). Picking a result shows
   "Locating <place>…" while its coordinates are looked up.
 - **Map:** MapLibre GL. Satellite imagery (Esri) by default; the bottom-right switch toggles the
   OpenStreetMap street map. Always 2D, top-down.
-- **Coverage banner:** after a search outside Catalonia: "Full data is available in Catalonia.
+- **Coverage banner** (below the search bar): after a search outside Catalonia: "Full data is available in Catalonia.
   Elsewhere some checks may come back No data." Drawing and analysis are never blocked.
 
 ## Left column (300 px)
